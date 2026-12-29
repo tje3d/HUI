@@ -13,7 +13,10 @@ local floor, format, max, min = math.floor, string.format, math.max, math.min
 function A:SetScale(v)
     if InCombatLockdown() then return end
     self.db.scale = v
-    for _, f in pairs(self.units) do f:SetScale(v) end
+    for k, f in pairs(self.units) do
+        -- boss frames also carry the boss stack's own scale (unlock mode)
+        f:SetScale(k:find("^Boss%d") and v * self:ModuleScale("Boss") or v)
+    end
     if self.playerCastbar then self.playerCastbar:SetScale(v); self:SetTemplate(self.playerCastbar) end
     if self.raidHolder then self.raidHolder:SetScale(v) end
     if self.partyHolder then self.partyHolder:SetScale(v) end
@@ -25,6 +28,8 @@ function A:SetScale(v)
     self:RefreshUnits()
     if self.LayoutParty then self:LayoutParty() end
     if self.RefreshCDM then self:RefreshCDM() end
+    -- frames keep their distance (in screen pixels) from their anchors
+    if self.ReapplyPositions then self:ReapplyPositions() end
 end
 
 ------------------------------------------------------------------------
@@ -850,12 +855,9 @@ end
 local PAGES = {
     { group = "General" },
     { name = "General", desc = "Layout, scale and text rendering.", build = function(p)
-        local c = NewCard(p, "Layout", "Positions are saved per account and restored every login.")
+        local c = NewCard(p, "Layout", "Positions are saved per account and restored every login. The game's UI scale (Video > Resolution > Use UI Scale) only changes the size of things: frames keep their distance from the screen edges. In unlock mode right-click a box to reset it, hide that frame or scale its whole module (slider, or - / + for 1% steps, Shift for 0.1%): all unit frames together, all action bars together, the raid frames, the minimap...")
         c:Add(Btn(c, "Unlock UI  (move frames)", function() A.config:Hide(); A:Unlock() end, true))
         c:Add(Btn(c, "Reset all positions", function() A:ResetPositions() end))
-        c:Add(Slider(c, "Unit + raid frame scale", 0.6, 1.6, 0.05,
-            function() return A.db.scale end,
-            function(v) A:SetScale(v) end, "%.2f"), "full")
 
         c = NewCard(p, "Background", "One colour and opacity for every frame: unit, raid, cast bars, chat, bags, tooltips, minimap, menus. Also the dark mode health colour.")
         c:Add(Color(c, "Background colour",
@@ -875,14 +877,6 @@ local PAGES = {
         end))
 
         c = NewCard(p, "Text")
-        c:Add(Check(c, "Sharp pixel fonts",
-            function() return A.db.fontMono end,
-            function(v) A.db.fontMono = v; NeedReload() end,
-            "Text without smoothing: very crisp at small sizes, a bit jagged at large ones. Needs a reload."))
-        c:Add(Check(c, "Shadow instead of outline",
-            function() return A.db.textShadow end,
-            function(v) A.db.textShadow = v; NeedReload() end,
-            "A solid 1px shadow under the text instead of the game's thin outline. Cleaner on bright bars. Needs a reload."))
         c:Add(Check(c, "Text on whole pixels",
             function() return A.db.alignText end,
             function(v) A.db.alignText = v; NeedReload() end,
@@ -894,6 +888,15 @@ local PAGES = {
         c = NewCard(p, "Profile", "Every HUI setting (colours, sizes, positions, options) as one text. Copy it to keep or share it; paste one in to load it.")
         c:Add(Btn(c, "Export all settings", function() A:ShowExportAll() end, true))
         c:Add(Btn(c, "Import settings", function() A:ShowImportAll() end))
+        c:Add(Btn(c, "Reset all settings to default", function()
+            StaticPopupDialogs["HUI_RESET_ALL"] = StaticPopupDialogs["HUI_RESET_ALL"] or {
+                text = "Reset |cffc41f3bHUI|r to its default profile?\n\nEvery setting goes back to the default: sizes, colours, options, positions, anchors, module scales and cooldown manager layouts. The interface reloads.",
+                button1 = YES, button2 = NO,
+                OnAccept = function() A:ResetAllSettings() end,
+                timeout = 0, whileDead = true, hideOnEscape = true, showAlert = true,
+            }
+            StaticPopup_Show("HUI_RESET_ALL")
+        end))
 
         c = NewCard(p, "Blizzard windows", "Character, spellbook, talents, quests, inspect, merchants, mail, options and more get the dark panel instead of parchment.")
         ModuleCheck(c, "skins", "Dark Blizzard windows")
@@ -913,7 +916,10 @@ local PAGES = {
 
     { group = "Frames" },
     { name = "Unit Frames", desc = "Player, target, focus and pet.", build = function(p)
-        local c = NewCard(p, "Health", "Health colors also apply to raid frames.")
+        local c = NewCard(p, "Module", "Off: the game's own player, target, focus, target of target, pet and boss frames, in their default spots. Party and raid frames have their own switches and work either way.")
+        ModuleCheck(c, "units", "Enable unit frames")
+
+        c = NewCard(p, "Health", "Health colors also apply to raid frames.")
         c:Add(Check(c, "Class colored health",
             function() return A.db.classBars end,
             function(v) A.db.classBars = v; A:RefreshUnits() end,
@@ -953,52 +959,10 @@ local PAGES = {
             "Height of the power bars under the health, in screen pixels. Needs a reload."))
 
         c = NewCard(p, "Auras")
-        c:Add(Check(c, "Target: only my debuffs",
-            function() return A.db.onlyMyDebuffs end,
-            function(v) A.db.onlyMyDebuffs = v; A:RefreshUnits() end,
-            "On enemies only. A friendly target always shows all its debuffs."), "full")
-        c:Add(Check(c, "Player: hide debuffs",
-            function() return A.db.hidePlayerDebuffs end,
-            function(v) A.db.hidePlayerDebuffs = v; A:RefreshUnits() end,
-            "No debuff icons above the player frame."), "full")
-        c:Add(Slider(c, "Target: aura rows", 1, 4, 1,
+        c:Add(Slider(c, "Target: buff rows", 1, 4, 1,
             function() return A.db.targetAuraRows or 1 end,
             function(v) A.db.targetAuraRows = v; NeedReload() end, nil,
-            "Rows of debuffs (left) and buffs (right) above the target frame; extra rows stack upwards. Applied after a reload."))
-
-        c = NewCard(p, "Target: hidden debuffs", "Debuffs with these names never show on the target frame. Type a name (or spell id) and press Enter or Add.")
-        local tbox = CreateFrame("EditBox", nil, c)
-        tbox:SetHeight(22)
-        tbox:SetAutoFocus(false)
-        A:SetFontPx(tbox, A.media.font, FS_LABEL, "")
-        tbox:SetTextInsets(8, 8, 0, 0)
-        Box(tbox, C.ctrl, C.ctrlBd)
-        local function addT(n)
-            if n and n ~= "" then A:BlacklistTargetDebuff(n, true); A.config.RebuildPage() end
-        end
-        tbox:SetScript("OnEnterPressed", function(self) addT(self:GetText()); self:SetText(""); self:ClearFocus() end)
-        tbox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-        c:Add(tbox, "full")
-        c:Add(Btn(c, "Add", function() addT(tbox:GetText()); tbox:SetText("") end, true))
-        c:Add(Btn(c, "Add debuffs shown on target", function()
-            if not UnitExists("target") then return end
-            -- the ones the frame shows: only yours on an enemy with "only my debuffs"
-            local mineOnly = A.db.onlyMyDebuffs and UnitCanAttack("player", "target")
-            for i = 1, 40 do
-                local name, _, _, _, _, _, _, caster = UnitDebuff("target", i)
-                if not name then break end
-                if not mineOnly or caster == "player" or caster == "pet" or caster == "vehicle" then
-                    A:BlacklistTargetDebuff(name, true)
-                end
-            end
-            A.config.RebuildPage()
-        end, false))
-        local tnames = {}
-        for _, n in pairs(A.db.targetDebuffBlacklist or {}) do tnames[#tnames + 1] = n end
-        table.sort(tnames)
-        for _, n in ipairs(tnames) do
-            c:Add(Btn(c, "x   " .. n, function() A:BlacklistTargetDebuff(n, false); A.config.RebuildPage() end))
-        end
+            "The target frame shows only buffs (enemies and friends), from its right edge growing left, at 80% of the icon size; extra rows stack upwards. Applied after a reload."))
         c:Add(Slider(c, "Icon size", 14, 40, 1,
             function() return A.db.auraSize end,
             function(v) A.db.auraSize = v; NeedReload() end, nil, "Applied after a reload."))
@@ -1030,6 +994,15 @@ local PAGES = {
                 A.raidPosKey = nil
                 if A.UpdateRaidSpecPosition then A:UpdateRaidSpecPosition() end
             end, "Outside a healing spec your cast bar fills the gap between the player and target frames, 1px from each, at its own height (move it up or down in unlock mode). Off: its own size and spot. Healers keep the healer layout."))
+        c:Add(Check(c, "Show latency",
+            function() return A.db.castbar.latency end,
+            function(v) A.db.castbar.latency = v end,
+            "Your latency as a coloured block on the inner right side of your cast bar: the part of the cast that is spent waiting for the server. Shown from the next cast."))
+        c:Add(Color(c, "Latency color",
+            function() local k = A.db.castbar.latencyColor or { r = 1, g = 0.1, b = 0.1, a = 0.55 } return k.r, k.g, k.b, k.a or 0.55 end,
+            function(r, g, b, a)
+                A.db.castbar.latencyColor = { r = r, g = g, b = b, a = a or 0.55 }
+            end, "Colour and transparency of the latency block."))
 
         c = NewCard(p, "Text")
         FontSlider(c, "units")
@@ -1077,11 +1050,21 @@ local PAGES = {
             "Rage, energy and runic power read best as the number (76), mana as a percentage (66%)."))
         c:Add(Slider(c, "Out of combat opacity", 0, 1, 0.05, function() return d.oocAlpha end, function(v) d.oocAlpha = v; Upd() end, "%.2f"))
         c:Add(Check(c, "Hide in vehicles", function() return d.hideVehicle end, function(v) d.hideVehicle = v; Upd() end))
+        c:Add(Check(c, "Defensives under the player frame", function() return d.defensivesOnPlayer ~= false end,
+            function(v) d.defensivesOnPlayer = v; Upd() end,
+            "Every self defensive you know (Shield Wall, Icebound Fortitude, Barkskin, Ice Block, Divine Shield, Aura Mastery, Evasion, Vanish, Deterrence, Feign Death, Soulshatter, Dispersion, Fade, Shamanistic Rage, Stoneform...; Fury warriors: Shield Wall only) in one row 1px under the player frame, from its left edge growing right, at the bottom row's icon size. They leave the two rows. Under the pet frame while it hangs under the player frame."))
+        c:Add(Check(c, "DK: runes refill left to right", function() return d.runesHorizontal end,
+            function(v) d.runesHorizontal = v; Upd() end,
+            "Death knights: each rune box fills from left to right as it comes back, instead of from the bottom up."))
 
         c = NewCard(p, "Swing timers", "Above the power bar, same width: main hand, off hand when dual wielding, and ranged (Auto Shot) for hunters, who also get the melee bars for weaving. Melee bars are grey, orange while Heroic Strike (Maul, Raptor Strike, Rune Strike) is queued and green while Cleave is. Heroic Strike, Cleave, Maul, Raptor Strike and Slam reset the main hand.")
         c:Add(Check(c, "Show swing timers", function() return d.swing end, function(v) d.swing = v; Upd() end))
         c:Add(Slider(c, "Bar height", 2, 20, 1, function() return d.swingHeight end, function(v) d.swingHeight = v; Upd() end))
+        c:Add(Check(c, "Off hand bar", function() return d.swingOffhand ~= false end, function(v) d.swingOffhand = v; Upd() end,
+            "Dual wielding: a second bar for the off hand weapon, under the main hand one. Off: only the main hand bar shows."))
         c:Add(Check(c, "Seconds left on the bars", function() return d.swingText end, function(v) d.swingText = v end))
+        c:Add(Check(c, "Sound on main hand swings", function() return d.swingSound end, function(v) d.swingSound = v end,
+            "Plays a click the moment each main hand swing lands (hit or miss), including Heroic Strike, Cleave, Maul, Raptor Strike and Rune Strike. Off hand and ranged swings stay silent."))
         c:Add(Check(c, "Wand bar for casters", function() return d.swingWand end, function(v) d.swingWand = v; Upd() end,
             "Mages, warlocks and priests: a ranged bar for wand Shoot."))
 
@@ -1103,8 +1086,16 @@ local PAGES = {
         c:Add(Color(c, "Glow color",
             function() local k = d.glowColor return k.r, k.g, k.b, k.a or 1 end,
             function(r, g, b, a) local k = d.glowColor k.r, k.g, k.b, k.a = r, g, b, a or 1; Upd() end))
+
+        c = NewCard(p, "Proc overlays", "Big art around the centre of the screen while a proc is up, like the Cataclysm spell alerts. Works in every spec, healers too.")
+        c:Add(Check(c, "Enable proc overlays", function() return d.procOverlays ~= false end,
+            function(v) d.procOverlays = v; if A.RefreshProcOverlays then A:RefreshProcOverlays() end end,
+            "Hot Streak, Brain Freeze, Fingers of Frost, Missile Barrage, Impact, Rime, Killing Machine, Sudden Death, Bloodsurge, Sword and Board, Art of War, Infusion of Light, Lock and Load, Improved Steady Shot, Maelstrom Weapon x5, Eclipse, Clearcasting, Surge of Light, Serendipity x3, Nightfall, Empowered Imp, Molten Core, Backlash."))
+        c:Add(Slider(c, "Overlay scale", 0.5, 2, 0.05, function() return d.procOverlayScale or 1 end,
+            function(v) d.procOverlayScale = v; if A.RefreshProcOverlays then A:RefreshProcOverlays(true) end end, "%.2f",
+            "Makes the overlay art bigger or smaller. Moving it shows a sample for 2 seconds."))
     end },
-    { name = "Party Frames", desc = "Five frames like the player frame, stacked, with pets on the left. Shown in a party, hidden in a raid.", build = function(p)
+    { name = "Party Frames", desc = "Five frames like the player frame, stacked, with pets on the left. Shown in a party; in a raid the raid frames take over (with the raid frames off they stay and show your group). No tooltips on party or raid frames.", build = function(p)
         local function P() return A.db.party end
         local function Apply()
             if not A.LayoutParty then return end
@@ -1255,10 +1246,21 @@ local PAGES = {
             function(v) A.db.fitChatBars = v; Relayout() end,
             "Their buttons grow so the 2 x 5 block matches the chat box height."))
 
+        c = NewCard(p, "Rows and columns", "Buttons per row for the main bar and bars 2-4: 12 is one row (the default), 6 is two rows of 6, 4 three rows, 3 four rows, 2 six rows, 1 a single column.")
+        for _, key in ipairs({ "Bar1", "Bar2", "Bar3", "Bar4" }) do
+            c:Add(Slider(c, ((A.BAR_LABELS and A.BAR_LABELS[key]) or key) .. ": buttons per row", 1, 12, 1,
+                function() return (A.db.barPerRow and A.db.barPerRow[key]) or 12 end,
+                function(v)
+                    A.db.barPerRow = A.db.barPerRow or {}
+                    A.db.barPerRow[key] = v
+                    if InCombatLockdown() then A:RunOOC(Relayout) else Relayout() end
+                end))
+        end
+
         c = NewCard(p, "Text")
         c:Add(Check(c, "Cooldown numbers on buttons",
-            function() return A.db.cdNumbers ~= false end,
-            function(v) A.db.cdNumbers = v end,
+            function() return A.db.abCdNumbers ~= false end,
+            function(v) A.db.abCdNumbers = v end,
             "Seconds left, centred on the button. Applies from the next cooldown."))
         c:Add(Check(c, "Show keybinds",
             function() return A.db.showHotkeys end,
@@ -1292,6 +1294,20 @@ local PAGES = {
         c:Add(Check(c, "Item level on gear", function() return A.db.bagItemLevel end,
             function(v) A.db.bagItemLevel = v; if A.RefreshBags then A:RefreshBags() end end,
             "Item level in the top-left corner of armour and weapons, in the item's quality colour."))
+        c:Add(Slider(c, "Bag icon size", 16, 64, 1,
+            function() return A.db.bagButtonSize or 45 end,
+            function(v)
+                A.db.bagButtonSize = v
+                if A.bagButton and not InCombatLockdown() then
+                    A:ApplyPosition("Bags", A.bagButton)
+                    local m = A.movers and A.movers.Bags
+                    if m and m:IsShown() then A:PlaceMoverPublic(m) end
+                end
+            end, nil, "The bag button next to the action bars. Its own size: changing the action button size no longer changes it."))
+        c:Add(Check(c, "Bag button on mouseover",
+            function() return A.db.menusMouseover end,
+            function(v) A.db.menusMouseover = v end,
+            "The bag button only shows while the mouse is over it. It is its own element: it stays when the action bars are off."))
         FontSlider(c, "bags")
     end },
 
@@ -1299,14 +1315,14 @@ local PAGES = {
         local function chatOn() return A.db.modules.chat end
         local c = NewCard(p, "Chat box")
         ModuleCheck(c, "chat", "Enable chat skin")
-        c:Add(Check(c, "Same width as raid frames",
+        c:Add(Check(c, "Automatic width (117% of the raid frames)",
             function() return (A.db.chatWidth or 0) <= 0 end,
             function(v)
                 local _, w = A:RaidChatWidths()
                 A.db.chatWidth = v and 0 or floor(w + 0.5)
                 if A.ResizeChat then A:ResizeChat() end
                 RefreshPage()
-            end, "Lines the chat box up with the raid frames above it."))
+            end, "On: the chat box is 117% as wide as the raid frames above it. Off: the width below."))
         c:Add(Slider(c, "Width", 200, 700, 1,
             function() local w = A.db.chatWidth or 0 if w <= 0 then local _, rw = A:RaidChatWidths() w = floor(rw + 0.5) end return w end,
             function(v) A.db.chatWidth = v; if A.ResizeChat then A:ResizeChat() end; RefreshPage() end))
@@ -1317,7 +1333,7 @@ local PAGES = {
             function() return A.db.chatEditBox end,
             function(v) A.db.chatEditBox = v; if A.PlaceChatEditBoxes then A:PlaceChatEditBoxes() end end))
 
-        c = NewCard(p, "Tabs", "Global, Loot, Guild, Whisper and Raid/Party.")
+        c = NewCard(p, "Tabs", "Loot has its own panel at the bottom-right; the main box has tabs for Global, Guild, Whisper and Raid/Party.")
         c:Add(Check(c, "Set up tabs on new characters",
             function() return A.db.chatAutoTabs end,
             function(v) A.db.chatAutoTabs = v end, "Done once per character, the first time you log in with it."))
@@ -1446,146 +1462,101 @@ local PAGES = {
             function(v) A.db.grabberMouseover = v end, "The row shows while the mouse is over the minimap or the row."))
     end },
 
-    { name = "Nameplates", desc = "Health bar with name and health inside, cast bar with icon and spell name, your debuffs on your target.", build = function(p)
+    { name = "Nameplates", desc = "Hplates: health bar with name and percent inside, cast bar with icon, only your own debuffs.", build = function(p)
         local d = A.db.nameplates
         local function Upd() if A.RefreshNameplates then A:RefreshNameplates() end end
+        local function Size(c, label, key, lo, hi)
+            c:Add(Slider(c, label, lo, hi, 1, function() return d[key] end, function(v) d[key] = v; Upd() end))
+        end
+        local function Colour(c, label, key, tip)
+            c:Add(Color(c, label, function() local k = d[key] return k[1], k[2], k[3], 1 end,
+                function(r, g, b) local k = d[key] k[1], k[2], k[3] = r, g, b; Upd() end, tip))
+        end
+        local function Flag(c, label, key, tip)
+            c:Add(Check(c, label, function() return d[key] end, function(v) d[key] = v; Upd() end, tip))
+        end
+
         local c = NewCard(p, "Preview", "Changes show here right away (and on the plates in the world).")
         if A.CreatePlatePreview then c:Add(A:CreatePlatePreview(c), "full") end
 
         c = NewCard(p, "Nameplates")
         ModuleCheck(c, "nameplates", "Enable nameplate skin")
-        c:Add(Check(c, "Always show enemy nameplates", function() return d.showEnemies end,
-            function(v) d.showEnemies = v; Upd() end, "Same as the game's enemy nameplate toggle (V)."))
-        c:Add(Check(c, "Smooth stacking", function() return d.smoothStack end,
-            function(v) d.smoothStack = v; Upd() end,
-            "Plates that would overlap slide apart smoothly, the lower one stays put. Replaces the game's jumpy spreading."))
-        c:Add(Check(c, "Game's own spreading (if smooth is off)", function() return d.stack end,
-            function(v) d.stack = v; Upd() end, "Both off: plates overlap each other."))
-        c:Add(Check(c, "Shorten long names", function() return d.shortNames end,
-            function(v) d.shortNames = v; Upd() end,
-            "Names that don't fit: \"Scarlet Crusade Champion\" becomes \"S. C. Champion\"."))
-        c:Add(Check(c, "Hide neutral nameplates", function() return d.hideNeutral end,
-            function(v) d.hideNeutral = v; Upd() end, "Yellow (neutral) units get no nameplate."))
+        Flag(c, "Always show enemy nameplates", "showEnemies", "Same as the game's enemy nameplate toggle (V).")
+        Flag(c, "Spread overlapping plates", "stack", "The game's own spreading. Off: plates overlap each other.")
+        c:Add(Dropdown(c, "Bar texture", A:PlateMedia("statusbar"),
+            function() return d.texture end, function(v) d.texture = v; Upd() end))
+        c:Add(Dropdown(c, "Font", A:PlateMedia("font"),
+            function() return d.font or false end, function(v) d.font = v; Upd() end))
 
         c = NewCard(p, "Health bar")
-        c:Add(Slider(c, "Width", 60, 300, 1, function() return d.width end, function(v) d.width = v; Upd() end))
-        c:Add(Slider(c, "Height", 4, 30, 1, function() return d.height end, function(v) d.height = v; Upd() end))
-        c:Add(Check(c, "Own color for enemies", function() return d.customHostile end,
-            function(v) d.customHostile = v; Upd() end, "Off: the game's bright red."))
-        c:Add(Color(c, "Enemy bar color",
-            function() local k = d.hostileColor return k.r, k.g, k.b, 1 end,
-            function(r, g, b) local k = d.hostileColor k.r, k.g, k.b = r, g, b; Upd() end))
-        c:Add(Check(c, "Own color for neutrals", function() return d.customNeutral end,
-            function(v) d.customNeutral = v; Upd() end, "Off: the game's yellow."))
-        c:Add(Color(c, "Neutral color",
-            function() local k = d.neutralColor or { r = 0.75, g = 0.6, b = 0.15 } return k.r, k.g, k.b, 1 end,
-            function(r, g, b)
-                d.neutralColor = d.neutralColor or {}
-                local k = d.neutralColor
-                k.r, k.g, k.b = r, g, b
-                d.customNeutral = true   -- picking a colour turns it on
-                Upd()
-            end, "Picking a colour also turns \"Own color for neutrals\" on."))
-        c:Add(Dropdown(c, "Health text", { { "BOTH", "865M | 88%" }, { "VALUE", "865M" }, { "PERCENT", "88%" }, { "NONE", "Off" } },
-            function() return d.healthText end, function(v) d.healthText = v; Upd() end))
-        c:Add(Check(c, "Mouseover glow", function() return d.mouseHighlight end,
-            function(v) d.mouseHighlight = v end, "A soft glow around the border of the plate under the mouse."))
-        c:Add(Slider(c, "Glow strength (%)", 10, 100, 5,
-            function() return floor((d.glowAlpha or 0.8) * 100 + 0.5) end,
-            function(v) d.glowAlpha = v / 100 end))
-        c:Add(Color(c, "Glow colour",
-            function() local k = d.glowColor or { r = 1, g = 1, b = 1 } return k.r, k.g, k.b, 1 end,
-            function(r, g, b) d.glowColor = { r = r, g = g, b = b } end))
-        c:Add(Check(c, "Fade plates that are not your target", function() return d.fadeOthers end,
-            function(v) d.fadeOthers = v end, "While you have a target, every other plate fades. Without a target all plates stay solid."))
-        c:Add(Slider(c, "Faded opacity (%)", 10, 100, 5,
-            function() return floor((d.fadeAlpha or 0.4) * 100 + 0.5) end,
-            function(v) d.fadeAlpha = v / 100 end, nil, "How solid the other plates stay: lower is fainter."))
+        Size(c, "Width", "width", 50, 220)
+        Size(c, "Height", "height", 4, 32)
+        Size(c, "Text size", "fontSize", 6, 20)
+        Flag(c, "Custom hostile / neutral", "customColors", "Off: the game's red and yellow.")
+        Colour(c, "Hostile", "hostileColor")
+        Colour(c, "Neutral", "neutralColor", "Neutral units on HUI's unit frames use it too.")
 
-        c = NewCard(p, "Raid marks", "Marked plates take the colour of their mark. Switch off the marks that should keep the normal colour.")
-        c:Add(Check(c, "Colour by raid mark", function() return d.raidColor end,
-            function(v) d.raidColor = v; Upd() end, "Before the enemy / neutral colours."))
-        c:Break()
-        d.raidMarks = d.raidMarks or {}
-        for i = 1, 8 do
-            local col = A.plateMarkColors and A.plateMarkColors[i] or { 1, 1, 1 }
-            local row = c:Add(Check(c, _G["RAID_TARGET_" .. i] or ("Mark " .. i), function() return d.raidMarks[i] ~= false end,
-                function(v) d.raidMarks[i] = v; Upd() end))
-            -- the mark as a real texture (inline icon codes drew stray marks
-            -- next to the text), the name in the mark's colour
-            local ic = row:CreateTexture(nil, "ARTWORK")
-            A:Size(ic, 14, 14)
-            ic:SetPoint("LEFT", row, "LEFT", 2, 0)
-            ic:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcon_" .. i)
-            row.label:SetPoint("LEFT", row, "LEFT", 22, 0)
-            row.label:SetTextColor(col[1], col[2], col[3])
-        end
-
-        c = NewCard(p, "Text and icons")
-        c:Add(Slider(c, "Font size", 6, 16, 1, function() return d.fontSize end, function(v) d.fontSize = v; Upd() end))
-        c:Add(Check(c, "Show level", function() return d.showLevel end, function(v) d.showLevel = v; Upd() end,
-            "On the bar, left of the name."))
-        c:Add(Check(c, "Your debuffs on nameplates", function() return d.showAuras end,
-            function(v) d.showAuras = v; Upd() end, "Remembered per mob, so plates you are not targeting keep their timers (multi-dotting). A plate needs to have been your target, under the mouse, or the only one with that name."))
-        c:Add(Slider(c, "Debuff icon size", 8, 32, 1, function() return d.auraSize end, function(v) d.auraSize = v; Upd() end))
-
-        c = NewCard(p, "Hidden debuffs", "Your debuffs with these names never show on nameplates. Type a name (or spell id) and press Enter or Add.")
-        local abox = CreateFrame("EditBox", nil, c)
-        abox:SetHeight(22)
-        abox:SetAutoFocus(false)
-        A:SetFontPx(abox, A.media.font, FS_LABEL, "")
-        abox:SetTextInsets(8, 8, 0, 0)
-        Box(abox, C.ctrl, C.ctrlBd)
-        local function addAura(n)
-            if n and n ~= "" then A:BlacklistPlateAura(n, true); A.config.RebuildPage() end
-        end
-        abox:SetScript("OnEnterPressed", function(self) addAura(self:GetText()); self:SetText(""); self:ClearFocus() end)
-        abox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-        c:Add(abox, "full")
-        c:Add(Btn(c, "Add", function() addAura(abox:GetText()); abox:SetText("") end, true))
-        c:Add(Btn(c, "Add my debuffs on target", function()
-            if not UnitExists("target") then return end
-            for i = 1, 40 do
-                local name, _, _, _, _, _, _, caster = UnitDebuff("target", i)
-                if not name then break end
-                if caster == "player" or caster == "pet" or caster == "vehicle" then A:BlacklistPlateAura(name, true) end
-            end
-            A.config.RebuildPage()
-        end, false))
-        local anames = {}
-        for _, n in pairs(d.auraBlacklist or {}) do anames[#anames + 1] = n end
-        table.sort(anames)
-        for _, n in ipairs(anames) do
-            c:Add(Btn(c, "x   " .. n, function() A:BlacklistPlateAura(n, false); A.config.RebuildPage() end))
-        end
+        c = NewCard(p, "Threat")
+        Flag(c, "Colour mobs attacking you", "aggroOn")
+        Colour(c, "Aggro", "aggroColor")
 
         c = NewCard(p, "Cast bar")
-        c:Add(Check(c, "Show cast bar", function() return d.showCast end, function(v) d.showCast = v; Upd() end))
-        c:Add(Slider(c, "Height", 4, 24, 1, function() return d.castHeight end, function(v) d.castHeight = v; Upd() end))
-
-        c = NewCard(p, "Blacklist", "Units with these names never get a nameplate. Type a name and press Enter or Add.")
-        local box = CreateFrame("EditBox", nil, c)
-        box:SetHeight(22)
-        box:SetAutoFocus(false)
-        A:SetFontPx(box, A.media.font, FS_LABEL, "")
-        box:SetTextInsets(8, 8, 0, 0)
-        Box(box, C.ctrl, C.ctrlBd)
-        local function addName(n)
-            if n and n ~= "" then A:BlacklistPlate(n, true); A.config.RebuildPage() end
-        end
-        box:SetScript("OnEnterPressed", function(self) addName(self:GetText()); self:SetText(""); self:ClearFocus() end)
-        box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-        c:Add(box, "full")
-        c:Add(Btn(c, "Add", function() addName(box:GetText()); box:SetText("") end, true))
-        c:Add(Btn(c, "Add my target", function()
-            if UnitExists("target") and not UnitIsPlayer("target") then addName(UnitName("target")) end
+        Size(c, "Height", "castHeight", 4, 32)
+        Colour(c, "Kickable", "castColor")
+        Colour(c, "Not kickable", "shieldColor")
+        Colour(c, "Interrupted", "interruptColor")
+        c:Add(Btn(c, "Reset colours", function()
+            for _, key in ipairs({ "hostileColor", "neutralColor", "aggroColor", "castColor", "shieldColor", "interruptColor" }) do
+                local def = A.defaults.nameplates[key]
+                d[key] = { def[1], def[2], def[3] }
+            end
+            Upd()
+            RefreshPage()
         end))
-        local names = {}
-        for _, n in pairs(d.blacklist) do names[#names + 1] = n end
-        table.sort(names)
-        for _, n in ipairs(names) do
-            c:Add(Btn(c, "x   " .. n, function() A:BlacklistPlate(n, false); A.config.RebuildPage() end))
+
+        c = NewCard(p, "Debuff icons")
+        Size(c, "Icon size", "iconSize", 10, 40)
+        Size(c, "Timer text", "timerSize", 6, 24)
+
+        -- a list with an input box: Enter / Add puts a name in, its button takes it out
+        local function List(title, desc, key, change, targetLabel, addTarget)
+            local c = NewCard(p, title, desc)
+            local box = CreateFrame("EditBox", nil, c)
+            box:SetHeight(22)
+            box:SetAutoFocus(false)
+            A:SetFontPx(box, A.media.font, FS_LABEL, "")
+            box:SetTextInsets(8, 8, 0, 0)
+            Box(box, C.ctrl, C.ctrlBd)
+            local function add()
+                local n = box:GetText()
+                box:SetText("")
+                box:ClearFocus()
+                if n and n ~= "" then change(n, true); A.config.RebuildPage() end
+            end
+            box:SetScript("OnEnterPressed", add)
+            box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+            c:Add(box, "full")
+            c:Add(Btn(c, "Add", add, true))
+            c:Add(Btn(c, targetLabel, function() addTarget(); A.config.RebuildPage() end))
+            local keys = {}
+            for k in pairs(d[key]) do keys[#keys + 1] = k end
+            table.sort(keys)
+            for _, k in ipairs(keys) do
+                c:Add(Btn(c, "x   " .. d[key][k], function() change(k, false); A.config.RebuildPage() end))
+            end
         end
+        List("Hidden debuffs", "Your debuffs with these names are never shown. Type a spell name or a spell ID.", "blacklist",
+            function(n, on) A:BlacklistPlateAura(n, on) end, "Add my debuffs on target", function()
+                for i = 1, 40 do
+                    local name, _, _, _, _, _, _, caster = UnitDebuff("target", i)
+                    if not name then break end
+                    if caster == "player" or caster == "pet" or caster == "vehicle" then A:BlacklistPlateAura(name, true) end
+                end
+            end)
+        List("Hidden plates", "Mobs with these names or NPC IDs get no nameplate. Type a name or an NPC ID.", "npBlacklist",
+            function(n, on) A:BlacklistPlate(n, on) end, "Add target", function()
+                if UnitExists("target") and not UnitIsPlayer("target") then A:BlacklistPlate(UnitName("target"), true) end
+            end)
     end },
 
     { name = "Tooltips", desc = "Dark tooltips and menus with item quality borders.", build = function(p)

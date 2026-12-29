@@ -277,7 +277,8 @@ local MOVABLE = {
         "ColorPickerFrame", "GearManagerDialog", "StackSplitFrame", "BattlefieldFrame",
     },
     Blizzard_TalentUI       = { "PlayerTalentFrame" },
-    Blizzard_GlyphUI        = { "GlyphFrame" },
+    -- (GlyphFrame is not a window of its own: it is a page inside
+    -- PlayerTalentFrame, see AttachGlyphs)
     Blizzard_MacroUI        = { "MacroFrame" },
     Blizzard_BindingUI      = { "KeyBindingFrame" },
     Blizzard_AchievementUI  = { "AchievementFrame" },
@@ -383,6 +384,19 @@ function MakeMovable(name)
     end)
 end
 
+-- The glyph page fills the talent window and must move with it: dragging it
+-- drags the talent window. Hooked on show, when the game has parented it.
+local function AttachGlyphs()
+    local g = GlyphFrame
+    if not g or g.huiAttached then return end
+    g.huiAttached = true
+    local function Forward()
+        if PlayerTalentFrame then ForwardDrags(PlayerTalentFrame, PlayerTalentFrame, 1) end
+    end
+    g:HookScript("OnShow", Forward)
+    if g:IsShown() then Forward() end
+end
+
 function A:BuildMoveFrames()
     local function Process(list)
         for _, n in ipairs(list or {}) do pcall(MakeMovable, n) end
@@ -391,8 +405,10 @@ function A:BuildMoveFrames()
     for addon, list in pairs(MOVABLE) do
         if addon ~= "" and IsAddOnLoaded(addon) then Process(list) end
     end
+    AttachGlyphs()
     Ev(function(_, _, addon)
         Process(MOVABLE[addon])
+        if addon == "Blizzard_GlyphUI" then AttachGlyphs() end
         for _, n in ipairs(MOVABLE[addon] or {}) do pcall(ScaleWindow, n) end
     end, "ADDON_LOADED")
 end
@@ -500,6 +516,7 @@ function A:BuildLootMover()
     LootFrame:HookScript("OnShow", PlaceLoot)
     self:PlaceLootAnchor()
     self:RegisterMover("Loot", lootAnchor, "Loot window")
+    if self.movers.Loot then self.movers.Loot.noHide = true end   -- the loot window always opens
 end
 
 function A:ResetFramePositions()

@@ -108,6 +108,7 @@ function A:LayoutBuffs()
             local col, row = (i - 1) % perRow, math.floor((i - 1) / perRow)
             b:ClearAllPoints()
             b:SetPoint("TOPRIGHT", dh, "TOPRIGHT", -col * step, -row * step)
+            A:DebuffHiddenState(b)
         end
     end
     local key = self.buffRowsH + (BuffFrame:GetScale() or 1) * 100000 + size * 0.001
@@ -129,13 +130,26 @@ function A:PlaceDebuff(index)
     local col, row = (index - 1) % perRow, math.floor((index - 1) / perRow)
     b:ClearAllPoints()
     b:SetPoint("TOPRIGHT", dh, "TOPRIGHT", -col * step, -row * step)
+    self:DebuffHiddenState(b)
+end
+
+-- debuffs hidden in unlock mode: invisible and not under the mouse
+function A:DebuffHiddenState(b)
+    local hide = self.db.hiddenFrames and self.db.hiddenFrames.Debuffs and true or false
+    if b.huiHidden == hide then return end
+    b.huiHidden = hide
+    b:SetAlpha(hide and 0 or 1)
+    b:EnableMouse(not hide)
 end
 
 function A:SetBuffScale(v)
     self.db.buffScale = v
+    -- times the element's own scale (unlock mode: right-click the Buffs box)
+    local k = self.ModuleScale and self:ModuleScale("buffs") or 1
     for _, f in ipairs({ BuffFrame, TemporaryEnchantFrame, ConsolidatedBuffs }) do
-        if f then f:SetScale(v) end
+        if f then f:SetScale(v * k) end
     end
+    if self.LayoutBuffs then self:LayoutBuffs() end
 end
 
 function A:BuildBuffs()
@@ -188,9 +202,24 @@ function A:BuildBuffs()
     self:Size(h, 300, 100)
     self.buffHolder = h
     self:RegisterMover("Buffs", h, "Buffs")
+    self.scaleHandlers.buffs = function() A:SetBuffScale(A.db.buffScale) end
+    -- hidden in unlock mode: the game's buff frames (debuffs are on BuffFrame too)
+    self.hideHandlers.Buffs = function(hide)
+        for _, f in ipairs({ BuffFrame, TemporaryEnchantFrame, ConsolidatedBuffs }) do
+            if f then
+                if hide then
+                    if f:GetParent() ~= A.hider then f.huiParent = f:GetParent(); f:SetParent(A.hider) end
+                elseif f:GetParent() == A.hider then
+                    f:SetParent(f.huiParent or UIParent)
+                end
+            end
+        end
+        if not hide then A:PlaceBuffs() end
+    end
     local dh = CreateFrame("Frame", "HUIDebuffHolder", UIParent)
     self:Size(dh, 300, 60)
     self.debuffHolder = dh
+    self.hideHandlers.Debuffs = function() A:LayoutBuffs() end
     self:RegisterMover("Debuffs", dh, "Debuffs", function(p)
         dh:ClearAllPoints()
         if A.db.positions.Debuffs then

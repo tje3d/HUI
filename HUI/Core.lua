@@ -414,14 +414,13 @@ A.defaults = {
     snapping      = true,   -- unlock mode: snap boxes to each other / screen / grid
     frameMatchChat = true,  -- unit frames use the chat box background (colour + opacity)
     forceMSAA     = true,
-    cdNumbers     = true,   -- cooldown numbers on action buttons   -- raise multisampling to 4x for clean 1px borders
+    abCdNumbers   = true,   -- cooldown numbers on action buttons (own key: Lorti UI writes "cdNumbers" = false at every login)   -- raise multisampling to 4x for clean 1px borders
     fontSizes     = { units = 12, raid = 10, actionbars = 10, buffs = 12, bags = 10, minimap = 10, tooltips = 10, auras = 14 },
     darkColor     = { r = 0, g = 0, b = 0, a = 0 },   -- dark mode: filled part shows the frame background
     showPower     = false,  -- mana / energy / rage / runic power bars on unit frames
     scale         = 0.8,     -- unit + raid frame scale
     fontSize      = 10,
     onlyMyDebuffs = true,
-    hidePlayerDebuffs = false,
     powerHeight   = 1,      -- power bar thickness in screen pixels (when power bars are on)
     targetAuraRows = 1,     -- rows of buffs / debuffs above the target frame
     auraSize      = 32,
@@ -433,6 +432,8 @@ A.defaults = {
         ticks = true,        -- tick marks on channelled spells (Mind Flay, Evocation ...)
         hidePlayer = false,  -- no cast bar of your own
         fitBetween = true,   -- DPS / tank: your cast bar fills the gap between player and target
+        latency = false,     -- your latency as a coloured block on the inner right side
+        latencyColor = { r = 1, g = 0.1, b = 0.1, a = 0.55 },
     },
     ttScale       = 0.86,
     missingColor  = { r = 0.5608, g = 0.5608, b = 0.5608 },  -- #8f8f8f, missing health on every frame
@@ -451,8 +452,8 @@ A.defaults = {
     ttClassNames  = true,    -- tooltips: player names in class color
 
     -- chat
-    chatWidth     = 0,       -- 0 = same width as the raid frames
-    chatHeight    = 130,
+    chatWidth     = 0,       -- 0 = automatic: 134.55% of the raid frames' width (117% x 1.15)
+    chatHeight    = 175,     -- 152 x 1.15
     chatAlpha     = 0.95,
     chatEditBox   = "TOP",   -- TOP (over the tabs) / BOTTOM (under the box)
     chatTimestamps = "NONE", -- NONE / HH:MM / HH:MM:SS / 12H
@@ -472,7 +473,7 @@ A.defaults = {
     chatSetupDone = {},
 
     -- minimap
-    mmSize        = 132,
+    mmSize        = 178,     -- 155 x 1.15
     mmBorder      = 1,
     mmBorderColor = { r = 0, g = 0, b = 0 },
     mmVisibility  = "ALWAYS", -- ALWAYS / COMBAT (hidden in combat) / MOUSEOVER
@@ -503,7 +504,7 @@ A.defaults = {
         pulse = true, sound = false,
     },
     combatTimer = {
-        enabled = true, hideOOC = false, chat = true, brackets = "SQUARE", size = 10,
+        enabled = true, hideOOC = true, chat = true, brackets = "SQUARE", size = 10,
         background = false,
         colorIn = { r = 1, g = 1, b = 1, a = 1 }, colorOut = { r = 1, g = 1, b = 1, a = 1 },
     },
@@ -514,21 +515,27 @@ A.defaults = {
     },
     moveFrames = { enabled = true, modifier = "NONE", remember = false, positions = {} },
     copy = { enabled = false, mod = "CTRL", chatButton = true },
-    nameplates = {
-        width = 140, height = 18, fontSize = 10, castHeight = 16, auraSize = 18, threatSize = 2,
-        showLevel = true, healthText = "BOTH", showCast = true, showAuras = true,
-        threatBorder = true, customHostile = true, hostileColor = { r = 0.6, g = 0.12, b = 0.15 },
-        customNeutral = true, neutralColor = { r = 1, g = 0.9608, b = 0.4118 },   -- #fff569
-        showEnemies = true, stack = true, smoothStack = false, shortNames = true, hideNeutral = false, blacklist = {},
-        raidColor = true,    -- raid marked plates take the mark's colour
-        raidMarks = { true, true, true, true, true, true, true, true },   -- which marks (star .. skull)
-        mouseHighlight = true, glowAlpha = 0.8, glowColor = { r = 1, g = 1, b = 1 },   -- glow around the plate under the mouse
-        fadeOthers = false, fadeAlpha = 0.4,   -- plates that are not your target fade to this
-        auraBlacklist = {},  -- debuffs never shown on plates (lower-case name -> name)
+    nameplates = {   -- the Hplates look (Nameplates.lua); colours are { r, g, b }
+        texture = "Interface\\AddOns\\HUI\\media\\hplates",
+        font = false,        -- false = the client's default font
+        width = 120, height = 14, castHeight = 14, iconSize = 18,
+        fontSize = 9, timerSize = 10,
+        customColors   = true,
+        hostileColor   = { 0.53, 0.53, 0.86 },
+        neutralColor   = { 0.85, 0.75, 0.25 },
+        aggroOn        = true,
+        aggroColor     = { 0.80, 0.12, 0.12 },
+        castColor      = { 0.05, 0.62, 0.01 },   -- interruptible
+        shieldColor    = { 0.45, 0.45, 0.45 },   -- not interruptible
+        interruptColor = { 0.90, 0.15, 0.15 },
+        blacklist      = {},   -- hidden debuffs: lower-case spell name -> name
+        npBlacklist    = {},   -- hidden plates: lower-case npc name or "#npcID" -> text (first one: v77)
+        showEnemies = true, stack = true,   -- the game's own switches
     },
     abSize        = 22,     -- action button size
     abSpacing     = 1,      -- 1px gap between buttons
     abBorder      = 1,      -- action button border size in px
+    barPerRow     = { Bar1 = 12, Bar2 = 12, Bar3 = 12, Bar4 = 12 },   -- buttons per row (12 = one row, 1 = one column)
     fitChatBars   = true,   -- bar 5 and the pet bar are as tall as the chat box
     pixelHeight   = 0,      -- real game window height in pixels; 0 = work it out
     showHotkeys   = true,
@@ -537,6 +544,7 @@ A.defaults = {
     bagCols       = 12,
     bagSearch     = true,   -- search box in the bag header
     bagItemLevel  = true,   -- item level on armour / weapons in the bag
+    bagButtonSize = 45,     -- the bag button next to the action bars (its own size, not the bar's)
     buffScale     = 0.8,
     combatIcon    = true,   -- crossed swords on the player frame while in combat
     showInfo      = true,   -- FPS / MS strip on the minimap
@@ -550,9 +558,13 @@ A.defaults = {
     popupScale    = 0.8,    -- confirmation / dungeon finder / ready check popups
     raidWarnScale = 0.8,    -- raid warnings / boss emotes in the middle of the screen
     modules = {
+        units = true,   -- player / target / focus / pet / boss frames (off: the game's own)
         raid = true, actionbars = true, buffs = true, chat = true, minimap = true,
         bags = true, tooltips = true, nameplates = true, colorPicker = true, party = true, skins = true,
     },
+    hiddenFrames  = {},     -- unlock mode: frames set to hidden (right-click a box), key -> true
+    frameScales   = {},     -- unlock mode: each module's scale (right-click a box), group -> 1.0 = normal
+    anchors       = {},     -- unlock mode: "Anchor to": key -> { to = target box, x = , y = } (follows it)
     positions     = {},
 }
 
@@ -580,6 +592,7 @@ A.defaultPositions = {
     Minimap       = { "TOPRIGHT", "TOPRIGHT", -2, -2 },
     Buffs         = { "TOPRIGHT", "TOPRIGHT", -166, -2 },
     Chat          = { "BOTTOMLEFT", "BOTTOMLEFT", 2, 2 },
+    ChatLoot      = { "BOTTOMRIGHT", "BOTTOMRIGHT", -2, 2 },   -- Loot chat panel (separate box)
     CombatTimer   = { "BOTTOMLEFT", "BOTTOMLEFT", 286.81, 154.30 },
     CombatCross   = { "CENTER", "CENTER", 0, -10 },
     Loot          = { "TOPLEFT", "TOPLEFT", 14, -150 },   -- the loot window (its visible box)
@@ -601,21 +614,33 @@ end
 A.CopyDefaults = CopyDefaults
 
 function A:LoadDB()
-    -- A new HUI version always starts from the defaults: the version the saved
-    -- settings were made with is stored, and when the addon's version (HUI.toc,
-    -- "## Version") is different, everything is reset. Same version: your
-    -- changes are kept.
+    -- Settings are kept when HUI is updated; only "Reset all settings" starts
+    -- over. New options get their default through CopyDefaults.
     local version = GetAddOnMetadata and GetAddOnMetadata("HUI", "Version") or nil
-    self.versionReset = false
-    if version and type(HUIDB) == "table" and HUIDB.addonVersion ~= version then
-        HUIDB = nil
-        self.versionReset = true
+    local fresh = false
+    -- Settings from another version: the one-time fixes below (v15 - v76) put
+    -- sizes and positions back to old defaults, so they are marked done. v75
+    -- still runs if needed (it changes how the scales are stored). A fix added
+    -- from now on needs a new number (v77 and up) and runs as usual.
+    if type(HUIDB) == "table" and HUIDB.reset33 and HUIDB.addonVersion
+        and HUIDB.addonVersion ~= version then
+        for v = 15, 76 do
+            if v ~= 75 then HUIDB["v" .. v] = true end
+        end
+        HUIDB.size115 = true
     end
     -- v1.28: one full reset to the defaults (positions, sizes, toggles). Older
     -- migrations are marked done so they don't touch the fresh settings.
     if type(HUIDB) ~= "table" or not HUIDB.reset33 then
+        local keep = type(HUIDB) == "table" and HUIDB.huiKeep
         HUIDB = { reset33 = true, barsToggled = false }
-        for v = 15, 59 do HUIDB["v" .. v] = true end
+        -- "Reset all settings" keeps the per-character setup marks (chat tabs
+        -- made, bars switched on, UI scale question answered)
+        if type(keep) == "table" then for k, v in pairs(keep) do HUIDB[k] = v end end
+        -- every one-time fix is for older settings: new ones start from the
+        -- default profile as it is
+        for v = 15, 75 do HUIDB["v" .. v] = true end
+        fresh = true
     end
     HUIDB = CopyDefaults(self.defaults, HUIDB)
     HUIDB.addonVersion = version
@@ -625,6 +650,25 @@ function A:LoadDB()
         for _, k in ipairs({ "RangeCheck", "DBMAlerts" }) do HUIDB.positions[k] = nil end
     end
     self.db = HUIDB
+    -- minimap and chat 15% bigger in both directions (so 15% on the diagonal
+    -- too): your current sizes scaled once. New settings already start at the
+    -- bigger defaults; the automatic chat width grows through CHAT_GROW.
+    -- cooldown numbers on the action bars back on. The setting moved to its own
+    -- key: Lorti UI switched the old one ("cdNumbers") off at every login.
+    if not self.db.abcd1 then
+        self.db.abcd1 = true
+        self.db.abCdNumbers = true
+        self.db.cdNumbers = nil
+    end
+    if not self.db.size115 then
+        self.db.size115 = true
+        if not fresh then
+            local function up(v) return math.floor(v * 1.15 + 0.5) end
+            if type(self.db.mmSize) == "number" then self.db.mmSize = up(self.db.mmSize) end
+            if type(self.db.chatHeight) == "number" then self.db.chatHeight = up(self.db.chatHeight) end
+            if type(self.db.chatWidth) == "number" and self.db.chatWidth > 0 then self.db.chatWidth = up(self.db.chatWidth) end
+        end
+    end
     if self.db.raid ~= nil then  -- migrate v1.0 setting
         self.db.modules.raid = self.db.raid
         self.db.raid = nil
@@ -945,6 +989,53 @@ function A:LoadDB()
         self.db.v24 = true
         self.db.ttScale = 0.86
     end
+    if not self.db.v76 then       -- general font size 10 by default
+        self.db.v76 = true
+        self.db.fontSize = 10
+    end
+    if not self.db.v75 then       -- scales are per module now (not per box)
+        self.db.v75 = true
+        self.db.frameScales = {}
+    end
+    if not self.db.v74 then       -- chat / minimap 10% smaller than v73, their text size 10
+        self.db.v74, self.db.v73, self.db.v72 = true, true, true
+        self.db.chatWidth, self.db.chatHeight = 0, 152
+        self.db.mmSize = 155
+        self.db.chatFontSize = 10
+        self.db.fontSizes.minimap = 10
+        self.db.positions.Chat, self.db.positions.Minimap = nil, nil
+    end
+    if not self.db.v73 then       -- the new sizes for everyone (v72 only touched untouched defaults)
+        self.db.v73, self.db.v72 = true, true
+        self.db.chatWidth, self.db.chatHeight = 0, 169   -- 0 = automatic: 130% of the raid width
+        self.db.mmSize = 172
+        self.db.positions.Chat, self.db.positions.Minimap = nil, nil
+    end
+    if not self.db.v72 then       -- chat box and minimap 30% bigger, 1px from the screen edges
+        self.db.v72 = true
+        if self.db.chatHeight == 130 then self.db.chatHeight = 169 end
+        if self.db.mmSize == 132 then self.db.mmSize = 172 end
+        self.db.positions.Chat, self.db.positions.Minimap = nil, nil
+    end
+    if not self.db.v71 then       -- combat timer hidden out of combat by default
+        self.db.v71 = true
+        self.db.combatTimer.hideOOC = true
+    end
+    if not self.db.v77 then       -- nameplates are Hplates now: its look, your hidden lists kept
+        self.db.v77 = true
+        local old = type(self.db.nameplates) == "table" and self.db.nameplates or {}
+        local new = CopyDefaults(self.defaults.nameplates, {})
+        -- (old settings: "auraBlacklist" = debuffs, "blacklist" = unit names)
+        for k, v in pairs(type(old.auraBlacklist) == "table" and old.auraBlacklist or {}) do new.blacklist[k] = v end
+        for k, v in pairs(type(old.blacklist) == "table" and old.blacklist or {}) do new.npBlacklist[k] = v end
+        new.npBlacklist["frostwing whelp"] = "Frostwing Whelp"
+        if old.showEnemies ~= nil then new.showEnemies = old.showEnemies end
+        if old.stack ~= nil then new.stack = old.stack end
+        self.db.nameplates = new
+    end
+    -- new settings: the default profile's layout (positions, anchors, module scales)
+    if fresh and self.ApplyProfileLayout then self:ApplyProfileLayout() end
+    self.freshInstall = fresh
     -- fixed settings: no longer in the options, always these values
     local d = self.db
     d.modules.colorPicker = true
@@ -953,10 +1044,9 @@ function A:LoadDB()
     d.healerScale, d.healerGap = 1.3, 1
     d.moveFrames.enabled, d.moveFrames.modifier, d.moveFrames.remember = true, "NONE", false
     d.copy.enabled, d.copy.chatButton = false, true
-    -- borders: always 1px, black (the nameplate border still turns to the threat colour)
+    -- borders: always 1px, black
     d.abBorder, d.mmBorder = 1, 1
     d.mmBorderColor = { r = 0, g = 0, b = 0 }
-    if d.nameplates then d.nameplates.threatBorder, d.nameplates.threatSize = true, 1 end
 
     self.FONT_SIZE = self.db.fontSize
     self:ApplyBgColor()
@@ -987,10 +1077,18 @@ function A:UpdateBarDefaults()
     d.PetBar = { "BOTTOMRIGHT", "BOTTOMRIGHT", -440, 0 }
     d.Raid = { "TOPLEFT", "TOPLEFT", E, -E }
     -- every element touching a screen edge sits 2px (E) from it
-    d.Chat = { "BOTTOMLEFT", "BOTTOMLEFT", E, E }
-    d.Minimap = { "TOPRIGHT", "TOPRIGHT", -E, -E }
-    d.Buffs = { "TOPRIGHT", "TOPRIGHT", -(E + self:Snap(UIParent, self.db.mmSize or 160) + 2 * p), -E }
+    -- chat and minimap: 1px from the screen edges
+    d.Chat = { "BOTTOMLEFT", "BOTTOMLEFT", p, p }
+    d.ChatLoot = { "BOTTOMRIGHT", "BOTTOMRIGHT", -p, -p }
+    d.Minimap = { "TOPRIGHT", "TOPRIGHT", -p, -p }
+    -- the game's round minimap (minimap module off) is wider than ours
+    local mmW = (self.db.modules and self.db.modules.minimap == false) and 200 or (self.db.mmSize or 160)
+    d.Buffs = { "TOPRIGHT", "TOPRIGHT", -(p + self:Snap(UIParent, mmW) + 2 * p), -E }
     d.Debuffs = { "TOPRIGHT", "TOPRIGHT", d.Buffs[3], -(E + 120) }   -- fallback; normally hangs under the buffs
+    -- these are worked out in screen pixels for the current scale already
+    for _, k in ipairs({ "Bar1", "Bar2", "Bar3", "Bar4", "StanceBar", "Raid", "Chat", "ChatLoot", "Minimap", "Buffs", "Debuffs" }) do
+        if d[k] then d[k].live = true end
+    end
     -- Bags, BagFrame and CombatTimer use the fixed defaults at the top
 end
 
@@ -1109,29 +1207,35 @@ A.DESIGN_H = 1080
 function A:DP(n)
     if not n or n == 0 then return 0 end
     local h = self.screenH or (self.db and self:ScreenHeight()) or self.DESIGN_H
+    -- the game's UI scale makes these smaller / bigger too (the layout was
+    -- designed at UIParent scale 0.9)
+    h = h * self:UserScale()
     local v = math.floor(math.abs(n) * h / self.DESIGN_H + 0.5)
     if v < 1 then v = 1 end
     return n < 0 and -v or v
 end
 
--- UIParent is 768 units tall on every machine: Blizzard's "Use UI Scale" would
--- make it taller or shorter and move / resize the whole layout, so it stays off.
--- the layout was made at UIParent scale 0.9 (what the game picks with "Use UI
--- Scale" off): UIParent is 853.3 units tall on every machine.
+-- The layout was made at UIParent scale 0.9 (what the game picks with "Use UI
+-- Scale" off). The game's UI scale is yours to change (Video > Resolution):
+-- it only changes the size of things. Every position is kept as a distance in
+-- screen pixels from its anchor (see A:GetPosition), so a frame 1px from the
+-- screen edge stays 1px from it at any UI scale, it just gets smaller / bigger.
 A.UI_SCALE = 0.9
 function A:LockUIScale()
-    if not self.UI_SCALE then self:ScaleProbe() return end
-    if GetCVar("useUiScale") ~= "0" then pcall(SetCVar, "useUiScale", "0") end
+    -- "Use UI Scale" off: the scale the layout was made at (as before).
+    -- On: your UI scale, untouched.
+    if GetCVar("useUiScale") == "1" then return end
     if not InCombatLockdown() and math.abs((UIParent:GetScale() or 1) - self.UI_SCALE) > 0.0001 then
         UIParent:SetScale(self.UI_SCALE)
     end
-    if not self.uiScaleHidden then
-        self.uiScaleHidden = true
-        for _, n in ipairs({ "VideoOptionsResolutionPanelUseUIScale", "VideoOptionsResolutionPanelUIScaleSlider" }) do
-            local f = _G[n]
-            if f then f:Hide(); f:SetParent(self.hider) end
-        end
-    end
+end
+
+-- how much bigger / smaller the game's UI scale draws things than the scale
+-- the layout was designed at
+function A:UserScale()
+    local e = UIParent and UIParent:GetEffectiveScale()
+    if not e or e <= 0 then return 1 end
+    return e / self.UI_SCALE
 end
 
 -- what scale the game gives the UI on this machine (saved for the next build)
@@ -1161,10 +1265,11 @@ A.CHAT_W = 322
 -- raid buttons are RAID_BTN_PX screen pixels wide (5 per row, 1px apart);
 -- the chat box takes the same total width by default
 A.RAID_BTN_PX = 63
+A.CHAT_GROW = 1.17 * 1.15  -- the automatic chat width: 117% of the raid frames' width, then +15%
 function A:RaidChatWidths()
     local p = self:PX(UIParent)
     local w = self:DP(self.RAID_BTN_PX)
-    return w, (5 * w + 4 + 1) * p   -- +1: the chat box reaches the raid frames' outer edge
+    return w, math.floor((5 * w + 4 + 1) * self.CHAT_GROW + 0.5) * p
 end
 
 -- sizes land on whole screen pixels, so 1px borders never fall between pixels
@@ -1362,9 +1467,9 @@ function A:UnitColor(unit)
     local r = UnitReaction(unit, "player")
     -- neutral: the same colour as neutral nameplates (Nameplates page)
     local np = self.db and self.db.nameplates
-    if r == 4 and np and np.customNeutral and np.neutralColor then
+    if r == 4 and np and np.customColors and np.neutralColor and np.neutralColor[1] then
         local n = np.neutralColor
-        return n.r, n.g, n.b
+        return n[1], n[2], n[3]
     end
     local c = r and FACTION_BAR_COLORS[r]
     if c then return c.r, c.g, c.b end
@@ -1517,32 +1622,40 @@ local function Kill(f)
 end
 
 function A:HideBlizzard()
-    -- Keep class resources visible before parent frames are hidden
-    if RuneFrame then Kill(RuneFrame) end   -- death knight runes: hidden
-    if TotemFrame then
-        pcall(function()
-            TotemFrame:SetParent(UIParent)
-            TotemFrame:ClearAllPoints()
-            TotemFrame:SetPoint("TOPLEFT", HUIPlayer, "BOTTOMLEFT", -2, -2)
-        end)
+    local m = self.db.modules
+    local units = m.units ~= false and self.units and self.units.Player
+    if units then
+        -- Keep class resources visible before parent frames are hidden
+        if RuneFrame then Kill(RuneFrame) end   -- death knight runes: hidden
+        if TotemFrame then
+            pcall(function()
+                TotemFrame:SetParent(UIParent)
+                TotemFrame:ClearAllPoints()
+                TotemFrame:SetPoint("TOPLEFT", HUIPlayer, "BOTTOMLEFT", -2, -2)
+            end)
+        end
+        Kill(PlayerFrame)
+        Kill(TargetFrame)
+        Kill(FocusFrame)
+        Kill(TargetFrameToT)
+        Kill(PetFrame)
+        Kill(ComboFrame)
+        for i = 1, 4 do
+            Kill(_G["Boss" .. i .. "TargetFrame"])   -- HUI's own boss frames instead
+        end
     end
-
-    Kill(PlayerFrame)
-    Kill(TargetFrame)
-    Kill(FocusFrame)
-    Kill(TargetFrameToT)
-    Kill(PetFrame)
-    Kill(ComboFrame)
+    -- the player cast bar is HUI's own either way
     if CastingBarFrame then
         CastingBarFrame:UnregisterAllEvents()
         CastingBarFrame:Hide()
         CastingBarFrame:SetParent(A.hider)
     end
-    for i = 1, 4 do
-        Kill(_G["PartyMemberFrame" .. i])
-        Kill(_G["Boss" .. i .. "TargetFrame"])   -- HUI's own boss frames instead
+    -- the game's party frames go when HUI's party frames are on (or the raid
+    -- frames show the party)
+    if m.party or m.raid then
+        for i = 1, 4 do Kill(_G["PartyMemberFrame" .. i]) end
+        if PartyMemberBackground then PartyMemberBackground:SetParent(A.hider) end
     end
-    if PartyMemberBackground then PartyMemberBackground:SetParent(A.hider) end
 end
 
 ------------------------------------------------------------------------
@@ -1552,22 +1665,166 @@ end
 A.movers = {}
 A.applyFuncs = {}
 
-function A:GetPosition(key)
-    return self.db.positions[key] or self.defaultPositions[key]
+-- A position: { point, relPoint, x, y [, scale] }. x / y are in the frame's
+-- own units; [5] is the frame's effective scale when it was saved, without
+-- its module scale. The built-in defaults (and positions saved before UI
+-- scaling was allowed) are for UIParent scale 0.9. Pass the frame to get x / y
+-- for now:
+--  * the game's UI scale changed: the same distance in screen pixels
+--  * the module scale changed (unlock mode): the distance grows / shrinks
+--    with it, so a module made of several frames (player + target, the
+--    action bars ...) scales as one picture around its anchor, keeping its shape
+-- Defaults marked .live are worked out for the current UI scale already.
+function A:GetPosition(key, frame)
+    local saved = self.db.positions[key]
+    local p = saved or self.defaultPositions[key]
+    if not p or not frame or not frame.GetEffectiveScale or p.live then return p end
+    local fe = frame:GetEffectiveScale()
+    if not fe or fe <= 0 then return p end
+    local k
+    if p[5] then
+        k = p[5] * self:ModuleScale(key) / fe
+    else
+        k = self.UI_SCALE / UIParent:GetEffectiveScale()
+    end
+    if math.abs(k - 1) < 0.00001 then return p end
+    return { p[1], p[2], (p[3] or 0) * k, (p[4] or 0) * k }
+end
+
+-- every frame back on its spot (after a UI / frame scale change)
+function A:ReapplyPositions()
+    if InCombatLockdown() then self.repixelDirty = true return end
+    for key, m in pairs(self.movers) do
+        local k = m.key or key
+        if k ~= "RaidAlt" then self:ApplyPosition(k, m.frame) end
+        if m:IsShown() then self:PlaceMoverPublic(m) end
+    end
+    if self.UpdateRaidSpecPosition then self.raidPosKey = nil; self:UpdateRaidSpecPosition() end
 end
 
 function A:ApplyPosition(key, frame)
+    -- anchored to another box in unlock mode: follows it
+    if self:ApplyAnchor(key, frame) then self:ApplyDependents(key) return end
     -- a layout (e.g. the healer layout) can place some frames itself
     local o = self.layoutOverride and self.layoutOverride[key]
-    if o then o(frame) return end
-    local p = self:GetPosition(key)
+    if o then o(frame) self:ApplyDependents(key) return end
+    local p = self:GetPosition(key, frame)
     if not p then return end
     if self.applyFuncs[key] then
         self.applyFuncs[key](p)
+        self:ApplyDependents(key)
         return
     end
     -- offsets land on whole screen pixels so 1px borders stay crisp
     self:AlignPoint(frame, p[1], UIParent, p[2], self:Snap(frame, p[3]), self:Snap(frame, p[4]))
+    self:ApplyDependents(key)
+end
+
+------------------------------------------------------------------------
+-- Anchors (unlock mode: right-click a box > Anchor to..., then click the box
+-- to follow). The frame keeps its distance from the other frame's top-left
+-- corner and moves with it. Stored as an offset in UIParent units, placed
+-- against UIParent (never hung on the other frame itself), so secure frames
+-- can follow any frame without becoming locked in combat.
+------------------------------------------------------------------------
+local function TopLeft(f)
+    local l, t = f:GetLeft(), f:GetTop()
+    if not (l and t) then return end
+    local k = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    return l * k, t * k
+end
+A.TopLeftUI = TopLeft
+
+-- the box key a position key belongs to (the raid box's key changes with the spec)
+local function MoverFor(key)
+    local m = A.movers[key]
+    if m then return m end
+    for _, mv in pairs(A.movers) do if mv.key == key then return mv end end
+end
+
+function A:ApplyAnchor(key, frame)
+    local a = self.db.anchors and self.db.anchors[key]
+    if not a then return false end
+    local tm = MoverFor(a.to)
+    local tf = tm and tm.frame
+    if not tf or tf == frame then return false end
+    local tl, tt = TopLeft(tf)
+    if not tl then return false end
+    local k = UIParent:GetEffectiveScale() / frame:GetEffectiveScale()
+    local x, y = (tl + a.x) * k, (tt + a.y) * k
+    -- a frame stacked right under the one it follows (the pet frame under the
+    -- player frame), left edges lined up: exactly 1 screen pixel between them,
+    -- whatever the two frames' scales and heights (the saved offset is in
+    -- UIParent units, which isn't a whole pixel)
+    local tb = tf:GetBottom()
+    if tb and math.abs(a.x or 0) < 1 then
+        tb = tb * tf:GetEffectiveScale() / UIParent:GetEffectiveScale()
+        local gap = tb - (tt + a.y)   -- UIParent units from its bottom down to our top
+        -- (a few units either way: the frame above may have changed height
+        -- since the offset was saved, e.g. fitted to the cooldown manager)
+        if gap > -12 and gap < 6 then
+            local px = self:PX(UIParent)
+            x = tl * k
+            y = (floor(tb / px + 0.5) * px - px) * k
+        end
+    end
+    frame:ClearAllPoints()
+    frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", self:Snap(frame, x), self:Snap(frame, y))
+    return true
+end
+
+-- everything anchored to this box follows it
+function A:ApplyDependents(key, depth)
+    local anchors = self.db and self.db.anchors
+    if not anchors or InCombatLockdown() then return end
+    depth = (depth or 0) + 1
+    if depth > 10 then return end
+    for src, a in pairs(anchors) do
+        if a.to == key or (self.movers[a.to] and self.movers[a.to].key == key and a.to ~= key) then
+            local m = MoverFor(src)
+            if m and m.frame then
+                self:ApplyAnchor(src, m.frame)
+                self:ApplyDependents(src, depth)
+                if m:IsShown() and m.PlaceMe then m.PlaceMe(m) end
+            end
+        end
+    end
+end
+
+-- would anchoring src to dst make a loop?
+function A:AnchorLoops(src, dst)
+    local seen, k = {}, dst
+    while k and not seen[k] do
+        if k == src then return true end
+        seen[k] = true
+        local a = self.db.anchors[k]
+        k = a and a.to
+    end
+    return false
+end
+
+function A:SetAnchor(m, target)
+    self.db.anchors = self.db.anchors or {}
+    if not target then
+        self.db.anchors[m.key] = nil
+        -- stays where it is now, as a normal saved position
+        local l, b = m.frame:GetLeft(), m.frame:GetBottom()
+        if l then self:SaveMoverRect(m) end
+        self:ApplyPosition(m.key, m.frame)
+        if m.PlaceMe then m.PlaceMe(m) end
+        return
+    end
+    local key = m.key
+    if self:AnchorLoops(key, target.regKey) or target == m then
+        return self:Print("can't anchor a frame to itself (or to a frame that follows it).")
+    end
+    local sl, st = TopLeft(m.frame)
+    local tl, tt = TopLeft(target.frame)
+    if not (sl and tl) then return end
+    self.db.anchors[key] = { to = target.regKey, x = sl - tl, y = st - tt }
+    self:ApplyPosition(key, m.frame)
+    if m.PlaceMe then m.PlaceMe(m) end
+    self:Print((m.text:GetText() or key):gsub("  |cff888888%(hidden%)|r$", "") .. " now follows " .. (target.text:GetText() or target.regKey) .. ".")
 end
 
 local function Rect(m)
@@ -1583,6 +1840,14 @@ end
 -- save a box's spot (left / bottom / size in UIParent units) against the
 -- nearest screen corner or side, like the game does; shared by drag and nudge
 local function SaveRect(m, L, B, w, h)
+    -- anchored: keep following, at the new distance
+    local a = A.db.anchors and A.db.anchors[m.key]
+    if a then
+        local tm = A.movers[a.to]
+        local tl, tt
+        if tm then tl, tt = A.TopLeftUI(tm.frame) end
+        if tl then a.x, a.y = L - tl, B + h - tt return end
+    end
     local W, H = UIParent:GetWidth(), UIParent:GetHeight()
     local mx, my = L + w / 2, B + h / 2
     local hp = mx < W / 3 and "LEFT" or (mx > W * 2 / 3 and "RIGHT" or "")
@@ -1591,11 +1856,12 @@ local function SaveRect(m, L, B, w, h)
     local ax = (hp == "LEFT" and L) or (hp == "RIGHT" and L + w - W) or (mx - W / 2)
     local ay = (vp == "BOTTOM" and B) or (vp == "TOP" and B + h - H) or (my - H / 2)
     local s = UIParent:GetEffectiveScale() / m:GetEffectiveScale()
-    A.db.positions[m.key] = { point, point, ax * s, ay * s }
+    -- [5]: the scale these offsets are for (kept in screen pixels when the UI scale changes)
+    A.db.positions[m.key] = { point, point, ax * s, ay * s, m.frame:GetEffectiveScale() / A:ModuleScale(m.key) }
 end
 
 local function PlaceMover(m)
-    local p = A:GetPosition(m.key)
+    local p = A:GetPosition(m.key, m.frame)
     local f = m.frame
     m:SetScale(f:GetScale())
     m:SetWidth(math.max(f:GetWidth(), 20))
@@ -1609,7 +1875,7 @@ local function PlaceMover(m)
         if l and r and r > l then m:SetWidth(r - l) end   -- keeps the size while dragged
         m:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)
         m:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
-    elseif A.applyFuncs[m.key] and not A.db.positions[m.key] then
+    elseif (A.applyFuncs[m.key] and not A.db.positions[m.key]) or (A.db.anchors and A.db.anchors[m.key]) then
         m:SetPoint("TOPLEFT", f, "TOPLEFT", 0, 0)   -- attached frames: show the box where the frame is
     else
         A:AlignPoint(m, p[1], UIParent, p[2], p[3], p[4])
@@ -1634,7 +1900,7 @@ function A:RegisterMover(key, frame, label, apply)
     m.text:SetPoint("CENTER")
     m.text:SetText(label or key)
     m:Hide()
-    m.frame, m.key = frame, key
+    m.frame, m.key, m.regKey = frame, key, key
 
     m:SetScript("OnEnter", function(self) self:SetBackdropColor(0.3, 0.6, 1, 0.65) end)
     m:SetScript("OnLeave", function(self) A:PaintMover(self) end)
@@ -1646,19 +1912,431 @@ function A:RegisterMover(key, frame, label, apply)
     m:SetScript("OnDragStop", function(self)
         A:EndMoverDrag(self)
     end)
-    m:SetScript("OnClick", function(self, button)  -- left: select, right: reset this piece
+    m:SetScript("OnClick", function(self, button)  -- left: select, right: menu (reset / hide)
         if InCombatLockdown() then return end
+        -- picking the other box for "match width / height" or "anchor to"
+        if A.pick then
+            if button == "LeftButton" and A.pick.src ~= self then A:FinishPick(self) else A:CancelPick() end
+            return
+        end
         if button == "LeftButton" then
             A:SelectMover(self)
             return
         end
-        A.db.positions[self.key] = nil
-        A:ApplyPosition(self.key, self.frame)
-        PlaceMover(self)
+        A:OpenMoverMenu(self)
     end)
     A.movers[key] = m
     m.PlaceMe = PlaceMover
+    self:WrapScale(key, frame)
     self:ApplyPosition(key, frame)
+    -- hidden in unlock mode before (applied again when the frame is built later)
+    if self.built and self.db.hiddenFrames and self.db.hiddenFrames[key] then self:SetFrameHidden(key, true) end
+end
+
+-- save where a box's frame is now (UIParent units), like a drag would
+function A:SaveMoverRect(m)
+    local f = m.frame
+    local l, b, r, t = f:GetLeft(), f:GetBottom(), f:GetRight(), f:GetTop()
+    if not (l and b) then return end
+    local k = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    SaveRect(m, l * k, b * k, (r - l) * k, (t - b) * k)
+end
+
+function A:ResetMover(m)
+    if InCombatLockdown() then return end
+    if A.db.anchors then A.db.anchors[m.key] = nil end
+    -- back to the default profile's spot (or the built-in one)
+    A.db.positions[m.key] = A.ProfilePosition and A:ProfilePosition(m.key) or nil
+    A:ApplyPosition(m.key, m.frame)
+    PlaceMover(m)
+    if A.RefreshSelection then A:RefreshSelection() end
+end
+
+------------------------------------------------------------------------
+-- Hidden frames: right-click a box in unlock mode > Hide. The frame goes
+-- (it is parented to a hidden frame, so it stays away even when the game
+-- shows it); its box stays in unlock mode, greyed, to show it again.
+-- Modules with frames that are not children of their box register their own
+-- way to hide them in A.hideHandlers[key] = function(hide) ... end.
+------------------------------------------------------------------------
+A.hideHandlers = {}
+
+function A:IsFrameHidden(key)
+    return self.db.hiddenFrames and self.db.hiddenFrames[key] and true or false
+end
+
+function A:SetFrameHidden(key, hide)
+    local m = self.movers[key]
+    if not m or m.noHide then return end
+    if InCombatLockdown() then
+        self:RunOOC(function() A:SetFrameHidden(key, hide) end)
+        return
+    end
+    self.db.hiddenFrames = self.db.hiddenFrames or {}
+    self.db.hiddenFrames[key] = hide and true or nil
+    local f = m.frame
+    local h = self.hideHandlers[key]
+    if h then
+        h(hide and true or false)
+    elseif hide then
+        if f:GetParent() ~= self.hider then
+            m.origParent = f:GetParent()
+            f:SetParent(self.hider)
+        end
+    elseif f:GetParent() == self.hider then
+        f:SetParent(m.origParent or UIParent)
+        self:ApplyPosition(m.key or key, f)
+    end
+    local label = (m.text:GetText() or key):gsub("  |cff888888%(hidden%)|r$", "")
+    m.text:SetText(label .. (hide and "  |cff888888(hidden)|r" or ""))
+    self:PaintMover(m)
+end
+
+function A:ApplyHiddenFrames()
+    for key in pairs(self.db.hiddenFrames or {}) do
+        if self.movers[key] then self:SetFrameHidden(key, true) end
+    end
+end
+
+------------------------------------------------------------------------
+-- Module scale (unlock mode: right-click any box > Scale). One scale per
+-- module, for every box of it: the unit frames (player, target, focus, pet,
+-- boss, cast bar) scale together, all action bars together, and so on. The
+-- whole module grows / shrinks as one picture: sizes, text, icons and the
+-- distances between its parts, keeping its shape (see A:GetPosition).
+-- 1px borders and gaps stay 1px. Frames that are not children of a box scale
+-- through A.scaleHandlers[group](scale). Saved in db.frameScales[group].
+------------------------------------------------------------------------
+A.scaleHandlers = {}
+A.SCALE_GROUPS = {
+    Player = "units", Target = "units", Focus = "units", Pet = "units", Boss = "units",
+    PlayerCastbar = "units",
+    CDM = "cdm",
+    Raid = "raid", RaidAlt = "raid",
+    Party = "party",
+    Bar1 = "actionbars", Bar2 = "actionbars", Bar3 = "actionbars", Bar4 = "actionbars",
+    Bar5 = "actionbars", PetBar = "actionbars", StanceBar = "actionbars", Bags = "actionbars",
+    Minimap = "minimap",
+    Buffs = "buffs", Debuffs = "buffs",
+    BagFrame = "bags",
+    CombatTimer = "combat", CombatCross = "combat",
+    LootRoll = "lootroll",
+}
+A.SCALE_NAMES = {
+    units = "Unit frames", cdm = "Cooldown manager", raid = "Raid frames", party = "Party frames",
+    actionbars = "Action bars", minimap = "Minimap", buffs = "Buffs / debuffs", bags = "Bag window",
+    combat = "Combat timer / cross", lootroll = "Loot rolls",
+}
+-- not scaled here: the chat and Loot chat panel (width / height / font size
+-- on the Chat page), the loot window (General > Window scale)
+A.NO_SCALE = { Chat = true, ChatLoot = true, Loot = true }
+
+function A:ScaleKey(key) return self.SCALE_GROUPS[key] or key end
+
+-- the module scale of whatever box a frame (or one of its parents) belongs to
+function A:FrameModuleScale(frame)
+    local f, n = frame, 0
+    while f and n < 12 do
+        if f.huiScaleKey then return self:ModuleScale(f.huiScaleKey) end
+        f = f.GetParent and f:GetParent()
+        n = n + 1
+    end
+    return 1
+end
+
+-- n design pixels (1080p, see A:DP) in a frame's units, grown / shrunk
+-- with its module scale (sizes that are picked in screen pixels: raid
+-- buttons, minimap buttons ...)
+function A:DPU(n, frame)
+    return self:DP(n * self:FrameModuleScale(frame)) * self:PX(frame)
+end
+
+function A:ModuleScale(key)
+    local t = self.db and self.db.frameScales
+    local s = t and t[self:ScaleKey(key)]
+    return (type(s) == "number" and s > 0) and s or 1
+end
+
+-- the frame's own SetScale keeps working (modules set their sizes as before);
+-- the element's scale is multiplied in
+function A:WrapScale(key, frame)
+    if self.NO_SCALE[key] or not frame or frame.huiScaleKey then return end
+    frame.huiScaleKey = key
+    local orig = frame.SetScale
+    frame.huiBaseScale = frame:GetScale()
+    frame.SetScale = function(f, v)
+        f.huiBaseScale = v
+        orig(f, v * A:ModuleScale(key))
+    end
+    if self:ModuleScale(key) ~= 1 then frame:SetScale(frame.huiBaseScale) end
+end
+
+function A:SetModuleScale(key, s)
+    if InCombatLockdown() then return A:Print("can't change scale in combat.") end
+    key = self:ScaleKey(key)
+    s = math.max(0.3, math.min(2, s or 1))
+    self.db.frameScales = self.db.frameScales or {}
+    self.db.frameScales[key] = (math.abs(s - 1) > 0.0004) and s or nil
+    for k, m in pairs(self.movers) do
+        if self:ScaleKey(k) == key and m.frame.huiScaleKey then
+            m.frame:SetScale(m.frame.huiBaseScale or 1)
+        end
+    end
+    local h = self.scaleHandlers[key]
+    if h then h(self:ModuleScale(key)) end
+    -- 1px borders, sizes worked out in pixels, positions: all again
+    if self.Repixel then self:Repixel() end
+end
+
+------------------------------------------------------------------------
+-- Match width / height and Anchor to: pick the other box with a left-click
+-- (right-click or Esc cancels)
+------------------------------------------------------------------------
+local function BoxSize(f)
+    local l, b, r, t = f:GetLeft(), f:GetBottom(), f:GetRight(), f:GetTop()
+    if not (l and r) then return end
+    local k = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    return (r - l) * k, (t - b) * k   -- UIParent units
+end
+
+-- make box m as wide (or tall) as box t: the chat changes its width / height
+-- setting, everything else its module scale (two passes, so rounding to
+-- whole pixels lands as close as it can)
+function A:MatchSize(m, t, dim)
+    if InCombatLockdown() then return end
+    local tw, th = BoxSize(t.frame)
+    if not tw then return end
+    local want = dim == "width" and tw or th
+    if m.regKey == "Chat" and self.chatBox then
+        local k = UIParent:GetEffectiveScale() / self.chatBox:GetEffectiveScale()
+        if dim == "width" then self.db.chatWidth = want * k else self.db.chatHeight = want * k end
+        if self.ResizeChat then self:ResizeChat() end
+        if self.RelayoutBars then self:RelayoutBars() end
+    elseif not self.NO_SCALE[m.regKey] then
+        local g = self:ScaleKey(m.regKey)
+        for _ = 1, 3 do
+            local sw, sh = BoxSize(m.frame)
+            local have = sw and (dim == "width" and sw or sh)
+            if not have or have <= 0 then break end
+            if math.abs(have - want) < self:PX(UIParent) * 0.5 then break end
+            self:SetModuleScale(g, self:ModuleScale(g) * want / have)
+        end
+    else
+        return self:Print("this frame can't be resized here.")
+    end
+    for _, mv in pairs(self.movers) do if mv:IsShown() then PlaceMover(mv) end end
+    local sw, sh = BoxSize(m.frame)
+    local px = self:PX(UIParent)
+    local got = sw and (dim == "width" and sw or sh) or 0
+    self:Print(format("%s: %s %d px (target %d px).", ((m.text:GetText() or m.regKey):gsub("  |cff888888%(hidden%)|r$", "")),
+        dim, math.floor(got / px + 0.5), math.floor(want / px + 0.5)))
+end
+
+function A:StartPick(src, action)
+    self.pick = { src = src, action = action }
+    local t = self.toolbar
+    if t and t.sel then
+        local what = action == "anchor" and "the frame it should follow" or ("the frame whose " .. action .. " to copy")
+        t.sel:SetText("|cff33ff66Click " .. what .. "  (right-click / Esc: cancel)|r")
+    end
+    src:SetBackdropBorderColor(0.2, 1, 0.4, 1)
+end
+
+function A:CancelPick()
+    local p = self.pick
+    self.pick = nil
+    if p and p.src then self:PaintMover(p.src) end
+    if self.RefreshSelection then self:RefreshSelection() end
+end
+
+function A:FinishPick(target)
+    local p = self.pick
+    self:CancelPick()
+    if not p then return end
+    if p.action == "anchor" then
+        self:SetAnchor(p.src, target)
+    else
+        self:MatchSize(p.src, target, p.action)
+    end
+end
+
+-- Esc while picking cancels it
+do
+    local esc = CreateFrame("Frame", "HUIPickCatcher", UIParent)
+    esc:Hide()
+    esc:SetScript("OnHide", function() if A.pick then A:CancelPick() end end)
+    tinsert(UISpecialFrames, "HUIPickCatcher")
+    hooksecurefunc(A, "StartPick", function() esc:Show() end)
+    hooksecurefunc(A, "CancelPick", function() if esc:IsShown() then esc:Hide() end end)
+end
+
+-- the small menu a right-click on a box opens
+local moverMenu
+function A:OpenMoverMenu(m)
+    if not moverMenu then
+        local f = CreateFrame("Frame", "HUIMoverMenu", UIParent)
+        f:SetFrameStrata("TOOLTIP")
+        A:SetTemplate(f, 0.95)
+        f:EnableMouse(true)
+        -- drag it anywhere by its background / title; it then stays there
+        -- (instead of opening at the cursor) until you /reload
+        f:SetMovable(true)
+        f:SetClampedToScreen(true)
+        f:RegisterForDrag("LeftButton")
+        f:SetScript("OnDragStart", function(self) self:StartMoving() end)
+        f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing(); self.userPlaced = true end)
+        f.title = A:Font(f, 11, "LEFT")
+        f.title:SetPoint("TOPLEFT", 6, -5)
+        f.reset = A:CreateButton(f, "Reset position", 190, 18, function()
+            local mv = f.mover; f:Hide()
+            if mv then A:ResetMover(mv) end
+        end)
+        f.reset:SetPoint("TOPLEFT", 4, -20)
+        f.hide = A:CreateButton(f, "Hide", 190, 18, function()
+            local mv = f.mover; f:Hide()
+            if mv then A:SetFrameHidden(mv.regKey, not A:IsFrameHidden(mv.regKey)) end
+        end)
+        f.hide:SetPoint("TOPLEFT", f.reset, "BOTTOMLEFT", 0, -2)
+        -- scale: a slider (1% steps) with [-] / [+] for fine steps (1%, Shift 0.1%),
+        -- then "Reset scale"
+        local function label(k)
+            local v = A:ModuleScale(k) * 100
+            local txt = (math.abs(v - math.floor(v + 0.5)) < 0.05) and format("%d%%", math.floor(v + 0.5)) or format("%.1f%%", v)
+            f.pct:SetText((A.SCALE_NAMES[k] or "Scale") .. "  " .. txt)
+        end
+        f.label = label
+        local function apply(n)
+            local mv = f.mover
+            if not mv then return end
+            local k = A:ScaleKey(mv.regKey)
+            A:SetModuleScale(k, math.floor(n * 1000 + 0.5) / 1000)
+            label(k)
+            f.updating = true
+            f.slider:SetValue(A:ModuleScale(k) * 100)
+            f.updating = false
+        end
+        local function step(d)
+            local mv = f.mover
+            if not mv then return end
+            apply(A:ModuleScale(A:ScaleKey(mv.regKey)) + d * (IsShiftKeyDown() and 0.001 or 0.01))
+        end
+        f.scaleRow = CreateFrame("Frame", nil, f)
+        f.scaleRow:SetWidth(190); f.scaleRow:SetHeight(18)
+        f.minus = A:CreateButton(f.scaleRow, "-", 24, 18, function() step(-1) end)
+        f.minus:SetPoint("LEFT", 0, 0)
+        f.plus = A:CreateButton(f.scaleRow, "+", 24, 18, function() step(1) end)
+        f.plus:SetPoint("RIGHT", 0, 0)
+        f.pct = A:Font(f.scaleRow, 11, "CENTER")
+        f.pct:SetPoint("CENTER")
+        -- the slider: 30% .. 200%, applied a moment after it stops moving
+        -- (every change lays the module out again)
+        local sl = CreateFrame("Slider", nil, f)
+        sl:SetOrientation("HORIZONTAL")
+        sl:SetWidth(190); sl:SetHeight(14)
+        sl:SetMinMaxValues(30, 200)
+        sl:SetValueStep(1)
+        A:SetTemplate(sl, 1)
+        sl.atrCustomBg = true
+        sl:SetBackdropColor(0, 0, 0, 1)
+        sl:SetBackdropBorderColor(0.3, 0.3, 0.3, 1)
+        local thumb = sl:CreateTexture(nil, "OVERLAY")
+        thumb:SetTexture(A.accent[1], A.accent[2], A.accent[3], 1)
+        thumb:SetWidth(8); thumb:SetHeight(14)
+        sl:SetThumbTexture(thumb)
+        sl:EnableMouseWheel(true)
+        sl:SetScript("OnMouseWheel", function(self, d) step(d > 0 and 1 or -1) end)
+        local pending, wait = nil, 0
+        sl:SetScript("OnValueChanged", function(self, v)
+            if f.updating then return end
+            v = math.floor(v + 0.5)
+            pending, wait = v / 100, 0
+            local k = f.mover and A:ScaleKey(f.mover.regKey)
+            if k then f.pct:SetText((A.SCALE_NAMES[k] or "Scale") .. "  " .. v .. "%") end
+            self:SetScript("OnUpdate", function(s2, el)
+                wait = wait + el
+                if wait < 0.15 then return end
+                s2:SetScript("OnUpdate", nil)
+                if pending then local n = pending; pending = nil; apply(n) end
+            end)
+        end)
+        f.slider = sl
+        f.resetScale = A:CreateButton(f, "Reset scale", 190, 18, function()
+            local mv = f.mover
+            if mv then apply(1) end
+        end)
+        f.matchW = A:CreateButton(f, "Match width of...", 190, 18, function()
+            local mv = f.mover; f:Hide()
+            if mv then A:StartPick(mv, "width") end
+        end)
+        f.matchH = A:CreateButton(f, "Match height of...", 190, 18, function()
+            local mv = f.mover; f:Hide()
+            if mv then A:StartPick(mv, "height") end
+        end)
+        f.anchor = A:CreateButton(f, "Anchor to...", 190, 18, function()
+            local mv = f.mover; f:Hide()
+            if not mv then return end
+            if A.db.anchors and A.db.anchors[mv.key] then A:SetAnchor(mv, nil) else A:StartPick(mv, "anchor") end
+        end)
+        f.close = A:CreateButton(f, "Cancel", 190, 18, function() f:Hide() end)
+        A:Size(f, 198, 24)
+        tinsert(UISpecialFrames, "HUIMoverMenu")
+        f:RegisterEvent("PLAYER_REGEN_DISABLED")
+        f:SetScript("OnEvent", function(self) self:Hide() end)
+        f:Hide()
+        moverMenu = f
+    end
+    local f = moverMenu
+    f.mover = m
+    f.title:SetText(((m.text:GetText() or m.key):gsub("  |cff888888%(hidden%)|r$", "")))
+    -- rows top to bottom: reset position, hide, scale, reset scale, cancel
+    local last, rows = f.reset, 1
+    local function below(w)
+        w:ClearAllPoints()
+        w:SetPoint("TOPLEFT", last, "BOTTOMLEFT", 0, -2)
+        w:Show()
+        last, rows = w, rows + 1
+    end
+    if m.noHide then f.hide:Hide() else
+        f.hide.text:SetText(A:IsFrameHidden(m.regKey) and "Show" or "Hide")
+        below(f.hide)
+    end
+    if A.NO_SCALE[m.regKey] then
+        f.scaleRow:Hide(); f.slider:Hide(); f.resetScale:Hide()
+    else
+        local g = A:ScaleKey(m.regKey)
+        f.resetScale.text:SetText("Reset scale  |cff888888(" .. (A.SCALE_NAMES[g] or g) .. ")|r")
+        f.label(g)
+        f.updating = true
+        f.slider:SetValue(A:ModuleScale(g) * 100)
+        f.updating = false
+        below(f.scaleRow)
+        below(f.slider)
+        below(f.resetScale)
+    end
+    if A.NO_SCALE[m.regKey] and m.regKey ~= "Chat" then
+        f.matchW:Hide(); f.matchH:Hide()
+    else
+        below(f.matchW); below(f.matchH)
+    end
+    local a = A.db.anchors and A.db.anchors[m.key]
+    if a then
+        local tm = A.movers[a.to]
+        local name = tm and tm.text:GetText() or a.to
+        f.anchor.text:SetText("Unanchor  |cff888888(" .. (name:gsub("  |cff888888%(hidden%)|r$", "")) .. ")|r")
+    else
+        f.anchor.text:SetText("Anchor to...")
+    end
+    below(f.anchor)
+    below(f.close)
+    f:SetHeight(20 + rows * 20 + 4)
+    f:SetWidth(198)
+    if not f.userPlaced then
+        local x, y = GetCursorPosition()
+        local s = f:GetEffectiveScale()
+        f:ClearAllPoints()
+        f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x / s, y / s)
+    end
+    f:Show()
 end
 
 ------------------------------------------------------------------------
@@ -1669,6 +2347,9 @@ function A:PaintMover(m)
     if m == self.selectedMover then
         m:SetBackdropColor(0.95, 0.75, 0.15, 0.45)
         m:SetBackdropBorderColor(1, 0.85, 0.2, 1)
+    elseif m.regKey and self:IsFrameHidden(m.regKey) then
+        m:SetBackdropColor(0.3, 0.3, 0.3, 0.35)
+        m:SetBackdropBorderColor(0.5, 0.5, 0.5, 1)
     else
         m:SetBackdropColor(0.2, 0.45, 0.9, 0.40)
         m:SetBackdropBorderColor(0.4, 0.7, 1, 1)
@@ -1911,7 +2592,12 @@ function A:EndMoverDrag(m)
         return
     end
     -- mover shares the frame's scale, so offsets map 1:1
-    A.db.positions[m.key] = { point, relPoint, x, y }
+    if A.db.anchors and A.db.anchors[m.key] then
+        A:ApplyPosition(m.key, m.frame)   -- anchored: native drags don't move it
+        PlaceMover(m)
+        return
+    end
+    A.db.positions[m.key] = { point, relPoint, x, y, m.frame:GetEffectiveScale() / A:ModuleScale(m.key) }
     A:ApplyPosition(m.key, m.frame)
     PlaceMover(m)
     if A.RefreshSelection then A:RefreshSelection() end
@@ -1936,7 +2622,7 @@ local function BuildToolbar()
     title:SetText("|cffc41f3bHUI|r unlock mode")
     local hint = A:Font(t, 11, "CENTER")
     hint:SetPoint("TOP", title, "BOTTOM", 0, -2)
-    hint:SetText("|cffaaaaaaDrag or click a box, then arrow keys (Shift = 10px)  -  right-click resets|r\n|cffaaaaaaBoxes snap to each other, the screen and the grid  -  hold Alt to move freely|r")
+    hint:SetText("|cffaaaaaaDrag or click a box, then arrow keys (Shift = 10px)  -  right-click: reset, hide, scale, match size, anchor|r\n|cffaaaaaaBoxes snap to each other, the screen and the grid  -  hold Alt to move freely|r")
     t.sel = A:Font(t, 11, "CENTER")
     t.sel:SetPoint("TOP", hint, "BOTTOM", 0, -3)
     local lock = A:CreateButton(t, "Lock", 100, 18, function() A:Lock() end)
@@ -1994,6 +2680,8 @@ function A:Unlock()
 end
 
 function A:Lock()
+    if moverMenu then moverMenu:Hide() end
+    if self.pick then self:CancelPick() end
     if self.selectedMover then
         local m = self.selectedMover
         self.selectedMover = nil
@@ -2010,9 +2698,23 @@ function A:Lock()
     DrawGrid()
 end
 
+-- every setting back to the default profile (sizes, colours, toggles,
+-- positions, anchors, module scales, cooldown manager layouts...), then reload
+function A:ResetAllSettings()
+    local keep = {}
+    for _, k in ipairs({ "chatSetupDone", "barsToggledChars", "uiScaleAskDone" }) do
+        if HUIDB and HUIDB[k] ~= nil then keep[k] = HUIDB[k] end
+    end
+    HUIDB = { huiKeep = keep }   -- no reset33: the next load starts from scratch
+    ReloadUI()
+end
+
 function A:ResetPositions()
     if InCombatLockdown() then return A:Print("can't do that in combat.") end
     wipe(self.db.positions)
+    if self.db.anchors then wipe(self.db.anchors) end
+    -- back to the default profile's layout
+    if self.ApplyProfileLayout then self:ApplyProfileLayout(true) end
     for key, m in pairs(self.movers) do
         self:ApplyPosition(m.key or key, m.frame)
         if m:IsShown() then PlaceMover(m) end

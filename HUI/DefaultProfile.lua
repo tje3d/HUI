@@ -1,5 +1,6 @@
 -- HUI - Default profile
--- The settings HUI starts with: exported from the author's own setup
+-- The settings HUI starts with (layout made at UI scale 0.7111, 1080p):
+-- exported from the author's own setup
 -- (/hui > General > Export all settings) and laid over the built-in defaults.
 -- Personal bits (which characters were set up, colour picker history,
 -- migration flags) are left out.
@@ -8,10 +9,17 @@ local A = HUI
 
 local profile = {
   ["abBorder"] = 1,
-  ["abSize"] = 22,
+  ["abSize"] = 36,
   ["abSpacing"] = 1,
   ["alignText"] = true,
-  ["auraSize"] = 32,
+  ["anchors"] = {
+    ["Pet"] = {
+      ["to"] = "Player",
+      ["x"] = 0.00011308357068174,
+      ["y"] = -39.000003357731,
+    },
+  },
+  ["auraSize"] = 33,
   ["auto"] = {
     ["acceptCombatRes"] = false,
     ["acceptInvites"] = false,
@@ -36,6 +44,7 @@ local profile = {
     ["skipCinematics"] = false,
     ["turnInQuests"] = false,
   },
+  ["bagButtonSize"] = 54,
   ["bagCols"] = 12,
   ["bagItemLevel"] = true,
   ["bagSearch"] = true,
@@ -46,34 +55,92 @@ local profile = {
     ["Bar4"] = false,
     ["Bar5"] = false,
     ["PetBar"] = false,
-    ["StanceBar"] = false,
+    ["StanceBar"] = true,
   },
-  ["barsToggled"] = false,
+  ["barPerRow"] = {
+    ["Bar1"] = 12,
+    ["Bar2"] = 12,
+    ["Bar3"] = 12,
+    ["Bar4"] = 12,
+  },
   ["bg"] = {
     ["a"] = 0.78000000119209,
     ["b"] = 0.058823529411765,
     ["g"] = 0.058823529411765,
     ["r"] = 0.058823529411765,
   },
+  ["bossOnlyMulti"] = true,
   ["bubbleFontSize"] = 10,
   ["bubbles"] = true,
   ["buffScale"] = 0.8,
   ["castbar"] = {
     ["fitBetween"] = true,
     ["hidePlayer"] = false,
+    ["latency"] = false,
+    ["latencyColor"] = {
+      ["a"] = 0.65000000596046,
+      ["b"] = 0.25098039215686,
+      ["g"] = 0.25098039215686,
+      ["r"] = 1,
+    },
     ["showTotal"] = false,
     ["ticks"] = true,
   },
-  ["cdNumbers"] = true,
+  ["abCdNumbers"] = true,
+  ["cdm"] = {
+    ["auraBorder"] = true,
+    ["auras"] = true,
+    ["castbarOnTop"] = true,
+    ["comboBar"] = true,
+    ["defensivesOnPlayer"] = true,
+    ["desaturate"] = true,
+    ["enabled"] = true,
+    ["glowColor"] = {
+      ["a"] = 1,
+      ["b"] = 0.32,
+      ["g"] = 0.95,
+      ["r"] = 0.95,
+    },
+    ["glowCustom"] = false,
+    ["glowType"] = "proc",
+    ["hideVehicle"] = true,
+    ["oocAlpha"] = 1,
+    ["powerColor"] = true,
+    ["powerFormat"] = "smart",
+    ["powerHeight"] = 10,
+    ["powerText"] = false,
+    ["procOverlayScale"] = 1,
+    ["procOverlays"] = true,
+    ["procs"] = true,
+    ["rangeColor"] = true,
+    ["runeBar"] = true,
+    ["runesHorizontal"] = false,
+    ["showGCD"] = true,
+    ["size"] = 37,
+    ["smallSize"] = 30,
+    ["spacing"] = 0,
+    ["swing"] = true,
+    ["swingHeight"] = 10,
+    ["swingSound"] = true,
+    ["swingText"] = false,
+    ["swingOffhand"] = true,
+    ["swingWand"] = false,
+    ["v2"] = true,
+    ["v4"] = true,
+    ["v5"] = true,
+    ["v6"] = true,
+    ["v7"] = true,
+  },
   ["chatAlpha"] = 0.95,
   ["chatAutoTabs"] = true,
   ["chatClassNames"] = true,
   ["chatEditBox"] = "TOP",
   ["chatFade"] = false,
   ["chatFadeTime"] = 30,
-  ["chatFontSize"] = 9,
-  ["chatHeight"] = 130,
+  ["chatFontSize"] = 10,
+  ["chatHeight"] = 175,
   ["chatHideCombatLog"] = true,
+  ["chatHideOtherFaction"] = true,
   ["chatHistory"] = 500,
   ["chatIdleAlpha"] = 0,
   ["chatIdleFade"] = false,
@@ -141,8 +208,12 @@ local profile = {
       ["r"] = 1,
     },
     ["enabled"] = true,
-    ["hideOOC"] = false,
+    ["hideOOC"] = true,
     ["size"] = 10,
+  },
+  ["configSize"] = {
+    [1] = 848,
+    [2] = 696,
   },
   ["consolidateOff"] = true,
   ["copy"] = {
@@ -179,11 +250,11 @@ local profile = {
   ["fontMono"] = false,
   ["fontSize"] = 10,
   ["fontSizes"] = {
-    ["actionbars"] = 10,
-    ["auras"] = 14,
-    ["bags"] = 10,
+    ["actionbars"] = 12,
+    ["auras"] = 10,
+    ["bags"] = 12,
     ["buffs"] = 12,
-    ["minimap"] = 9,
+    ["minimap"] = 11,
     ["raid"] = 10,
     ["tooltips"] = 10,
     ["units"] = 11,
@@ -191,12 +262,18 @@ local profile = {
   ["forceMSAA"] = true,
   ["frameAlpha"] = 0.75,
   ["frameMatchChat"] = true,
+  ["frameScales"] = {
+    ["buffs"] = 1.2,
+    ["raid"] = 1.0153834507558,
+  },
   ["grabberMouseover"] = true,
   ["gridSize"] = 8,
   ["healerGap"] = 1,
   ["healerLayout"] = true,
   ["healerRaidPos"] = true,
   ["healerScale"] = 1.3,
+  ["hiddenFrames"] = {
+  },
   ["hidePlayerDebuffs"] = false,
   ["lowHealth"] = {
     ["color"] = {
@@ -228,9 +305,9 @@ local profile = {
   ["mmCoords"] = "NEVER",
   ["mmMiddleMenu"] = true,
   ["mmRightTracking"] = true,
-  ["mmSize"] = 132,
+  ["mmSize"] = 178,
   ["mmVisibility"] = "ALWAYS",
-  ["mmZone"] = "ALWAYS",
+  ["mmZone"] = "MOUSEOVER",
   ["mmZoomReset"] = 0,
   ["modules"] = {
     ["actionbars"] = true,
@@ -244,6 +321,7 @@ local profile = {
     ["raid"] = true,
     ["skins"] = true,
     ["tooltips"] = true,
+    ["units"] = true,
   },
   ["moveFrames"] = {
     ["enabled"] = true,
@@ -251,60 +329,6 @@ local profile = {
     ["positions"] = {
     },
     ["remember"] = false,
-  },
-  ["nameplates"] = {
-    ["auraBlacklist"] = {
-    },
-    ["auraSize"] = 18,
-    ["blacklist"] = {
-    },
-    ["castHeight"] = 14,
-    ["customHostile"] = true,
-    ["customNeutral"] = true,
-    ["fadeAlpha"] = 0.4,
-    ["fadeOthers"] = false,
-    ["fontSize"] = 8,
-    ["glowAlpha"] = 0.8,
-    ["glowColor"] = {
-      ["b"] = 1,
-      ["g"] = 1,
-      ["r"] = 1,
-    },
-    ["healthText"] = "PERCENT",
-    ["height"] = 16,
-    ["hideNeutral"] = false,
-    ["hostileColor"] = {
-      ["b"] = 0.15,
-      ["g"] = 0.12,
-      ["r"] = 0.6,
-    },
-    ["mouseHighlight"] = true,
-    ["neutralColor"] = {
-      ["b"] = 0.4118,
-      ["g"] = 0.9608,
-      ["r"] = 1,
-    },
-    ["raidColor"] = true,
-    ["raidMarks"] = {
-      [1] = true,
-      [2] = true,
-      [3] = true,
-      [4] = true,
-      [5] = true,
-      [6] = true,
-      [7] = true,
-      [8] = true,
-    },
-    ["shortNames"] = true,
-    ["showAuras"] = true,
-    ["showCast"] = true,
-    ["showEnemies"] = true,
-    ["showLevel"] = true,
-    ["smoothStack"] = false,
-    ["stack"] = true,
-    ["threatBorder"] = true,
-    ["threatSize"] = 1,
-    ["width"] = 132,
   },
   ["onlyMyDebuffs"] = true,
   ["party"] = {
@@ -327,37 +351,98 @@ local profile = {
     ["width"] = 220,
   },
   ["pixelHeight"] = 0,
-  ["popupScale"] = 0.8,
+  ["popupScale"] = 1,
   ["positions"] = {
-    ["BagFrame"] = {
-      [1] = "RIGHT",
-      [2] = "RIGHT",
-      [3] = -1.543194070304,
-      [4] = -100.59261358634,
+    ["Bar5"] = {
+      [1] = "BOTTOMLEFT",
+      [2] = "BOTTOMLEFT",
+      [3] = 299.99999273568,
+      [4] = 1.9999999515712,
+      [5] = 0.71111112833023,
     },
-    ["Bags"] = {
-      [1] = "BOTTOMRIGHT",
-      [2] = "BOTTOMRIGHT",
-      [3] = -458.82470488816,
-      [4] = 10.271605210376,
+    ["Buffs"] = {
+      [1] = "TOPRIGHT",
+      [2] = "TOPRIGHT",
+      [3] = -150.45728838373,
+      [4] = -0.64539487555307,
+      [5] = 0.70999999841054,
+    },
+    ["CDM"] = {
+      [1] = "BOTTOM",
+      [2] = "BOTTOM",
+      [3] = 0.49993467828176,
+      [4] = 271.99999341369,
+      [5] = 0.71111112833023,
+    },
+    ["Chat"] = {
+      [1] = "BOTTOMLEFT",
+      [2] = "BOTTOMLEFT",
+      [3] = 0.99999997578561,
+      [4] = 1.9999999515712,
+      [5] = 0.71111112833023,
     },
     ["CombatTimer"] = {
       [1] = "BOTTOMLEFT",
       [2] = "BOTTOMLEFT",
-      [3] = 216.49381469949,
-      [4] = 132.17283397609,
+      [3] = 302.47262259988,
+      [4] = 178.27856563834,
+      [5] = 0.70999997854233,
     },
-    ["Loot"] = {
-      [1] = "TOP",
-      [2] = "TOP",
-      [3] = -0.25586676488263,
-      [4] = -77.66793971217,
+    ["Debuffs"] = {
+      [1] = "TOPRIGHT",
+      [2] = "TOPRIGHT",
+      [3] = -150.45728838373,
+      [4] = -124.40551930474,
+      [5] = 0.70999999841054,
+    },
+    ["Focus"] = {
+      [1] = "LEFT",
+      [2] = "LEFT",
+      [3] = 338.52896171775,
+      [4] = 143.21266746696,
+      [5] = 0.70999997854233,
+    },
+    ["Party"] = {
+      [1] = "LEFT",
+      [2] = "LEFT",
+      [3] = 337.99999181554,
+      [4] = 4.8427988986077e-005,
+      [5] = 0.71111112833023,
+    },
+    ["Player"] = {
+      [1] = "BOTTOM",
+      [2] = "BOTTOM",
+      [3] = -230.13338284989,
+      [4] = 308.99999251775,
+      [5] = 0.71111112833023,
     },
     ["PlayerCastbar"] = {
       [1] = "CENTER",
       [2] = "CENTER",
-      [3] = 0.49377898558766,
-      [4] = -130.37040469815,
+      [3] = -0.50005240988276,
+      [4] = -179.97774354888,
+      [5] = 0.71111112833023,
+    },
+    ["Raid"] = {
+      [1] = "TOPLEFT",
+      [2] = "TOPLEFT",
+      [3] = 0.98484956790984,
+      [4] = -0.98479753319567,
+      [5] = 0.71111114471849,
+    },
+    ["RaidHealer"] = {
+      [1] = "BOTTOM",
+      [2] = "BOTTOM",
+      [3] = -0.49245297184952,
+      [4] = 140.83348821111,
+      [5] = 0.72205048799515,
+    },
+    ["Target"] = {
+      [1] = "BOTTOM",
+      [2] = "BOTTOM",
+      [3] = 229.86664102575,
+      [4] = 308.99999251775,
+      [5] = 0.71111112833023,
     },
   },
   ["powerHeight"] = 1,
@@ -429,13 +514,13 @@ local profile = {
   },
   ["raidImportantIcons"] = {
     ["biting cold"] = "Interface\\Icons\\Spell_Frost_IceShock",
-    ["boiling blood"] = "Interface\\Icons\\Spell_Shadow_BloodBoil",
+    ["boiling blood"] = "Interface\\Icons\\Spell_DeathKnight_BloodBoil",
     ["brain link"] = "Interface\\Icons\\Spell_Nature_MentalQuickness",
     ["burning bile"] = "Interface\\Icons\\Ability_Mage_Burnout",
     ["chains of kel'thuzad"] = "Interface\\Icons\\INV_Belt_18",
-    ["conflagration"] = "Interface\\Icons\\Spell_Fire_Incinerate",
+    ["conflagration"] = "INTERFACE\\ICONS\\inv_misc_orb_05",
     ["detonate mana"] = "Interface\\Icons\\Spell_Nature_WispSplode",
-    ["dominate mind"] = "Interface\\Icons\\Spell_Shadow_ShadowWordDominate",
+    ["dominate mind"] = "Interface\\Icons\\INV_Belt_18",
     ["essence of the blood queen"] = "Interface\\Icons\\Ability_Warlock_ImprovedSoulLeech",
     ["fiery combustion"] = "Interface\\Icons\\Ability_Mage_LivingBomb",
     ["fire bomb"] = "Interface\\Icons\\Spell_Fire_Fire",
@@ -467,16 +552,16 @@ local profile = {
     ["necrotic aura"] = "Interface\\Icons\\Ability_Creature_Disease_05",
     ["necrotic plague"] = "Interface\\Icons\\Ability_Creature_Disease_02",
     ["overwhelming power"] = "Interface\\Icons\\Spell_Shaman_AncestralAwakening",
-    ["pact of the darkfallen"] = "Interface\\Icons\\Spell_Shadow_ShadowBolt",
+    ["pact of the darkfallen"] = "Interface\\Icons\\Spell_Shadow_DestructiveSoul",
     ["paralytic toxin"] = "Interface\\Icons\\Ability_Creature_Poison_03",
     ["penetrating cold"] = "Interface\\Icons\\Spell_Frost_ColdHearted",
     ["phase punch"] = "Interface\\Icons\\Spell_Shadow_TwistedFaith",
     ["rune of blood"] = "Interface\\Icons\\Spell_Deathknight_DeathStrike",
     ["searing light"] = "Interface\\Icons\\Spell_Holy_SearingLightPriest",
-    ["shadow prison"] = "Interface\\Icons\\Spell_Shadow_SoulGem",
+    ["shadow prison"] = "Interface\\Icons\\Ability_Druid_Typhoon",
     ["slag pot"] = "Interface\\Icons\\INV_GAUNTLETS_66",
     ["snobolled!"] = "Interface\\Icons\\Ability_Mage_TormentOfTheWeak",
-    ["soul consumption"] = "Interface\\Icons\\Ability_Racial_Cannibalize",
+    ["soul consumption"] = "Interface\\Icons\\Spell_Shadow_SoulLeech_3",
     ["soul reaper"] = "Interface\\Icons\\Ability_Rogue_ShadowDance",
     ["squeeze"] = "Interface\\Icons\\Ability_Creature_Poison_04",
     ["stone grip"] = "Interface\\Icons\\Ability_Warrior_SecondWind",
@@ -501,29 +586,34 @@ local profile = {
     ["layout"] = "COLUMNS",
     ["lockAspect"] = true,
     ["nameLen"] = 12,
-    ["width"] = 0,
+    ["width"] = 58,
   },
   ["raidRange"] = true,
   ["raidWarnScale"] = 0.8,
-  ["scale"] = 0.8,
+  ["scale"] = 1,
   ["showHotkeys"] = true,
   ["showInfo"] = true,
   ["showMacro"] = true,
   ["showPower"] = false,
   ["smoothHealth"] = true,
   ["snapping"] = true,
-  ["targetAuraRows"] = 1,
+  ["targetAuraRows"] = 4,
+  ["targetDebuffBlacklist"] = {
+  },
   ["textShadow"] = false,
   ["ttClassNames"] = true,
   ["ttCursor"] = true,
   ["ttHideCombat"] = true,
-  ["ttScale"] = 0.86,
-  ["windowScale"] = 0.85,
+  ["ttScale"] = 1,
+  ["windowScale"] = 1,
   ["zoneTextWhite"] = true,
 }
 
+-- positions, anchors and module scales are copied once into new settings
+-- (see A:ApplyProfileLayout), not merged as defaults: a box you reset or
+-- unanchor must stay that way
 local SKIP = { reset33 = true, barsToggled = true, chatSetupDone = true, positions = true,
-    raidImportantIcons = true }
+    raidImportantIcons = true, anchors = true, frameScales = true, hiddenFrames = true }
 
 local function Merge(dst, src)
     for k, v in pairs(src) do
@@ -550,8 +640,33 @@ for k, v in pairs(profile) do
     end
 end
 
--- positions the profile moved
+-- positions the profile moved ([5]: the scale they were saved at)
 for key, p in pairs(profile.positions or {}) do
-    A.defaultPositions[key] = { p[1], p[2], p[3], p[4] }
+    A.defaultPositions[key] = { p[1], p[2], p[3], p[4], p[5], profile = true }
 end
 A.defaultProfile = profile
+
+local function Copy(v)
+    if type(v) ~= "table" then return v end
+    local t = {}
+    for k, x in pairs(v) do t[k] = Copy(x) end
+    return t
+end
+
+-- new settings (first install / version reset / "Reset all"): the profile's
+-- layout exactly as it was saved: positions, anchors, module scales
+function A:ApplyProfileLayout(positionsOnly)
+    local db = self.db
+    db.positions = db.positions or {}
+    for key, p in pairs(profile.positions or {}) do db.positions[key] = Copy(p) end
+    db.anchors = Copy(profile.anchors or {})
+    if positionsOnly then return end
+    db.frameScales = Copy(profile.frameScales or {})
+    db.hiddenFrames = Copy(profile.hiddenFrames or {})
+end
+
+-- one box back to the profile's spot (nil: it has none)
+function A:ProfilePosition(key)
+    local p = profile.positions and profile.positions[key]
+    return p and Copy(p) or nil
+end

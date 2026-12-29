@@ -568,3 +568,41 @@ do
         Hook()
     end)
 end
+
+
+------------------------------------------------------------------------
+-- Action bars off: the game's own bag buttons stay on its bar, looking as
+-- they always do, but a click opens the one-bag window. Their click scripts
+-- are set here directly, so it doesn't depend on which addon replaced the
+-- game's bag functions last.
+------------------------------------------------------------------------
+function A:UseGameBagButtons()
+    local function show(b)
+        if not b then return end
+        if b:GetParent() == A.hider and MainMenuBarArtFrame then b:SetParent(MainMenuBarArtFrame) end
+        b:Show()
+    end
+    local bp = MainMenuBarBackpackButton
+    if bp then
+        show(bp)
+        bp:SetScript("OnClick", function(self, button)
+            if IsModifiedClick("OPENALLBAGS") then A:ToggleBags() return end
+            if not PutItemInBackpack() then A:ToggleBags() end
+            self:SetChecked(false)
+        end)
+    end
+    for i = 0, 3 do
+        local b = _G["CharacterBag" .. i .. "Slot"]
+        if b then
+            show(b)
+            local orig = b:GetScript("OnClick")
+            b:SetScript("OnClick", function(self, button, ...)
+                -- shift-click (link) and the like: the game's own handling
+                if IsModifiedClick() and orig then return orig(self, button, ...) end
+                if not PutItemInBag(self:GetID()) then A:ToggleBags() end
+                self:SetChecked(false)
+            end)
+        end
+    end
+    show(KeyRingButton)
+end

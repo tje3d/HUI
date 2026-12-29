@@ -40,6 +40,12 @@ local function Fit(f)
     end
 end
 
+-- a font file that can't be loaded would leave the text invisible
+local function SetBubbleFont(t, size)
+    t:SetFont(A.media.chatFont, size, "")
+    if not t:GetFont() then t:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", size, "") end
+end
+
 local function UpdateBorder(f)
     if not f.huiText then return end
     local c = A.colors.backdrop
@@ -47,22 +53,24 @@ local function UpdateBorder(f)
     local size = A.db.bubbleFontSize or 10
     if f.huiSize ~= size then
         f.huiSize = size
-        f.huiText:SetFont(A.media.chatFont, size, "")
+        SetBubbleFont(f.huiText, size)
     end
     Fit(f)
 end
 
 local function Skin(f)
+    f.huiBubble = true   -- looked at once, whatever happens below
+    local art = {}
     for i = 1, f:GetNumRegions() do
         local r = select(i, f:GetRegions())
         if r:IsObjectType("Texture") then
-            r:SetTexture(nil)
+            art[#art + 1] = r
         elseif r:IsObjectType("FontString") then
             f.huiText = r
         end
     end
-    f:SetBackdrop(nil)
-    if not f.huiText then f.huiBubble = true return end
+    -- no text found: keep the game's own bubble (without its art it would be invisible)
+    if not f.huiText then return end
     local px = A:PX(f)
     -- the box: background behind the text, 1px black lines around it
     local bg = f:CreateTexture(nil, "BACKGROUND")
@@ -87,19 +95,21 @@ local function Skin(f)
     right:SetPoint("BOTTOMLEFT", bg, "BOTTOMRIGHT", 0, 0)
     right:SetWidth(px)
 
-    f.huiText:SetFont(A.media.chatFont, A.db.bubbleFontSize or 10, "")
+    SetBubbleFont(f.huiText, A.db.bubbleFontSize or 10)
     f.huiText:SetShadowOffset(px, -px)
     f.huiText:SetShadowColor(0, 0, 0, 1)
     f:HookScript("OnShow", UpdateBorder)
     f:SetFrameStrata("BACKGROUND")
     UpdateBorder(f)
-    f.huiBubble = true
+    -- the game's art goes last, once HUI's box is in place
+    for i = 1, #art do art[i]:SetTexture(nil) end
+    f:SetBackdrop(nil)
     bubbles[#bubbles + 1] = f
 end
 
 function A:BuildChatBubbles()
     if self.bubbleFrame or not self.db.bubbles then return end
-    local last, acc = 0, -2   -- start looking after two seconds
+    local last, acc, slow = 0, -2, 0   -- start looking after two seconds
     local scan = CreateFrame("Frame")
     self.bubbleFrame = scan
     scan:SetScript("OnUpdate", A:PerfWrap("Chat bubbles", function(_, el)
@@ -111,15 +121,16 @@ function A:BuildChatBubbles()
             local f = bubbles[i]
             if f:IsShown() then Fit(f) end
         end
+        -- every child is looked at, not just the last ones: the number can stay
+        -- the same (or drop) while a new bubble comes in. Also once a second,
+        -- in case one frame went and another came between two looks.
         local n = WorldFrame:GetNumChildren()
-        if n == last then return end
-        local function check(...)
-            for i = last + 1, n do
-                local f = select(i, ...)
-                if f and not f.huiBubble and IsBubble(f) then Skin(f) end
-            end
+        slow = slow + 0.1
+        if n == last and slow < 1 then return end
+        last, slow = n, 0
+        for _, f in ipairs({ WorldFrame:GetChildren() }) do
+            -- (hp: already styled as a nameplate)
+            if not f.huiBubble and not f.hp and IsBubble(f) then Skin(f) end
         end
-        check(WorldFrame:GetChildren())
-        last = n
     end))
 end

@@ -1,6 +1,6 @@
 ## Interface: 30300
 ## Title: |cffc41f3bHUI|r
-## Notes: Clean, dark minimalist UI replacement (unit frames, raid frames, castbars, auras).
+## Notes: Clean, dark minimalist UI replacement (unit frames, raid frames, castbars, auras). Personal customized fork of helinhof/HUI (github.com/helinhof/HUI).
 ## Author: HUI
 ## Version: 1.128.0
 ## SavedVariables: HUIDB

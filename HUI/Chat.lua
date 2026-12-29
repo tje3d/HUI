@@ -46,6 +46,30 @@ local function OnWheel(self, d)
     end
 end
 
+-- The Loot chat window lives in its own box at the bottom-right (like the right
+-- chat panel in ElvUI) instead of being a tab in the main chat header.
+local function IsLootName(cf)
+    local name = cf.name
+    if not name and cf.GetID and FCF_GetChatWindowInfo then
+        name = FCF_GetChatWindowInfo(cf:GetID())
+    end
+    if not name and cf.GetName then
+        local tab = _G[(cf:GetName() or "") .. "Tab"]
+        if tab and tab.GetText then name = tab:GetText() end
+    end
+    return name == "Loot"
+end
+
+function A:LootFrame()
+    local f = self.lootFrame
+    if f and IsLootName(f) then return f end
+    for i = 3, (NUM_CHAT_WINDOWS or 10) do
+        local cf = _G["ChatFrame" .. i]
+        if cf and IsLootName(cf) then self.lootFrame = cf; return cf end
+    end
+    self.lootFrame = nil
+end
+
 -- Tabs: compact labels sized to their text, muted grey; the selected tab is
 -- white with an accent underline, a tab with new messages turns accent coloured.
 local TAB_PAD = 7
@@ -73,8 +97,15 @@ local function TabIsSelected(tab)
         tab.huiCF = cf
     end
     if not cf then return false end
-    local dock = GENERAL_CHAT_DOCK
-    if dock and dock.selected then return dock.selected == cf end
+    if cf.isDocked then
+        local dock = GENERAL_CHAT_DOCK
+        if dock and dock.selected then
+            -- an undocked window (the Loot panel) is active: no docked tab is
+            local sel = SELECTED_CHAT_FRAME
+            if sel and not sel.isDocked and sel ~= cf then return false end
+            return dock.selected == cf
+        end
+    end
     return cf == SELECTED_CHAT_FRAME
 end
 
@@ -130,6 +161,7 @@ local function SkinTab(tab)
     line:SetPoint("BOTTOMRIGHT", -4, 0)
     line:Hide()
     tab.atrLine = line
+    tab.atrHoverBg = hover
     tab:HookScript("OnEnter", function(self) self.atrHover = true; hover:Show(); PaintTab(self) end)
     tab:HookScript("OnLeave", function(self) self.atrHover = nil; hover:Hide(); PaintTab(self) end)
 
@@ -204,12 +236,18 @@ local function SkinEditBox(eb)
         if placing then return end
         placing = true
         eb:ClearAllPoints()
-        if A.db.chatEditBox == "BOTTOM" and A.chatBox then
-            eb:SetPoint("TOPLEFT", A.chatBox, "BOTTOMLEFT", 0, -A:PX(eb))
-            eb:SetPoint("TOPRIGHT", A.chatBox, "BOTTOMRIGHT", 0, -A:PX(eb))
+        -- the Loot panel has its own edit box over its own header
+        local box, header = A.chatBox, A.chatHeader
+        local loot = A.LootFrame and A:LootFrame()
+        if loot and eb:GetParent() == loot and A.lootBox then
+            box, header = A.lootBox, A.lootHeader
+        end
+        if A.db.chatEditBox == "BOTTOM" and box then
+            eb:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 0, -A:PX(eb))
+            eb:SetPoint("TOPRIGHT", box, "BOTTOMRIGHT", 0, -A:PX(eb))
             eb:SetHeight(HEADER + 2)
-        else
-            eb:SetAllPoints(A.chatHeader)
+        elseif header then
+            eb:SetAllPoints(header)
         end
         placing = false
     end
@@ -395,6 +433,12 @@ function A:ResizeChat()
     self:Size(box, w, self.db.chatHeight)
     box:SetBackdropColor(A.colors.backdrop[1], A.colors.backdrop[2], A.colors.backdrop[3], A.colors.backdrop[4])
     self:ApplyPosition("Chat", box)
+    -- the Loot panel is the same size as the main chat box (mirrored bottom-right)
+    if self.lootBox then
+        self:Size(self.lootBox, w, self.db.chatHeight)
+        self.lootBox:SetBackdropColor(A.colors.backdrop[1], A.colors.backdrop[2], A.colors.backdrop[3], A.colors.backdrop[4])
+        self:ApplyPosition("ChatLoot", self.lootBox)
+    end
     -- bars sized to the chat height, and frames whose default spot depends on it
     for _, key in ipairs({ "Bar5", "PetBar" }) do
         local bar = self.bars and self.bars[key]
@@ -500,6 +544,21 @@ local function Pin(f, want)
 end
 
 local placing
+local chatResetting   -- true while Blizzard's FCF_ResetChatWindows is closing every window
+-- also when the game resets the chat windows from its own menus: while it runs,
+-- Place must not step in and re-show the Loot panel
+do
+    local orig = FCF_ResetChatWindows
+    if orig then
+        FCF_ResetChatWindows = function(...)
+            chatResetting = true
+            local ok, err = pcall(orig, ...)
+            chatResetting = false
+            if not ok then error(err, 0) end
+        end
+    end
+end
+
 local function Place()
     local box = A.chatBox
     if not box then return end
@@ -601,6 +660,64 @@ local function Place()
         end
         SkinOverflow(ob)
     end
+
+    -- The Loot window is not a docked tab: it gets its own box at the bottom-right.
+    -- If the game's saved chat settings dock it again, undo that and pin it here.
+    local loot, lootBox, lootHeader = A:LootFrame(), A.lootBox, A.lootHeader
+    if not chatResetting and loot and lootBox and lootHeader then
+        if loot.isDocked and FCF_UnDockFrame then pcall(FCF_UnDockFrame, loot) end
+        if not loot.isDocked then
+            if not lootBox:IsShown() then lootBox:Show() end
+            if FCF_SetLocked and not loot.isLocked then pcall(FCF_SetLocked, loot, 1) end
+            if loot:IsClampedToScreen() then loot:SetClampedToScreen(false) end
+            loot:SetClampRectInsets(0, 0, 0, 0)
+            if not loot:IsShown() then loot:Show() end
+            Pin(loot, {
+                { "TOPLEFT", lootBox, "TOPLEFT", 4, top },
+                { "BOTTOMRIGHT", lootBox, "BOTTOMRIGHT", -4, 4 },
+            })
+            local tab = _G[loot:GetName() .. "Tab"]
+            if tab then
+                if tab:GetParent() ~= lootHeader then tab:SetParent(lootHeader) end
+                if not tab:IsShown() then tab:Show() end
+                Pin(tab, {
+                    { "TOPLEFT", lootHeader, "TOPLEFT", 0, 0 },
+                    { "BOTTOMRIGHT", lootHeader, "BOTTOMRIGHT", 0, 0 },
+                })
+                if not tab.atrLootPanel then
+                    tab.atrLootPanel = true
+                    -- the panel can't be dragged off or closed; clicking selects it
+                    tab:SetScript("OnDragStart", function() end)
+                    tab:SetScript("OnDragStop", function() end)
+                    tab:SetScript("OnDoubleClick", nil)
+                    tab:SetScript("OnEnter", function(self)
+                        self.atrHover = true
+                        if self.atrHoverBg then self.atrHoverBg:Show() end
+                        PaintTab(self)
+                    end)
+                    tab:SetScript("OnLeave", function(self)
+                        self.atrHover = nil
+                        if self.atrHoverBg then self.atrHoverBg:Hide() end
+                        PaintTab(self)
+                    end)
+                    tab:SetScript("OnClick", function(self, button)
+                        if button ~= "LeftButton" then return end
+                        PlaySound("UChatScrollButton")
+                        SELECTED_CHAT_FRAME = loot
+                        if GetCVar("chatStyle") ~= "classic" and ChatEdit_SetLastActiveWindow and loot.editBox then
+                            ChatEdit_SetLastActiveWindow(loot.editBox)
+                        end
+                        self.atrAlert = nil
+                        PaintAllTabs()
+                    end)
+                end
+            end
+            if not A.lootPlaced then
+                A.lootPlaced = true
+                A:PlaceChatEditBoxes()
+            end
+        end
+    end
 end
 
 local function Anchor()
@@ -635,7 +752,7 @@ end
 -- Done once per character (chat settings are per character in 3.3.5).
 ------------------------------------------------------------------------
 local TABS = {
-    { "Loot",       { "LOOT", "MONEY", "CURRENCY", "SKILL", "TRADESKILLS", "OPENING", "PET_INFO", "COMBAT_FACTION_CHANGE", "COMBAT_XP_GAIN", "COMBAT_HONOR_GAIN" } },
+    { "Loot",       { "LOOT", "MONEY", "CURRENCY", "SKILL", "OPENING", "PET_INFO", "COMBAT_FACTION_CHANGE", "COMBAT_XP_GAIN", "COMBAT_HONOR_GAIN" } },
     { "Guild",      { "GUILD", "OFFICER", "GUILD_ACHIEVEMENT" } },
     { "Whisper",    { "WHISPER", "WHISPER_INFORM", "BN_WHISPER", "BN_WHISPER_INFORM", "BN_CONVERSATION", "AFK", "DND", "IGNORED" } },
     { "Raid/Party", { "PARTY", "PARTY_LEADER", "RAID", "RAID_LEADER", "RAID_WARNING", "BATTLEGROUND", "BATTLEGROUND_LEADER" } },
@@ -649,7 +766,12 @@ function A:SetupChatTabs()
         return
     end
     -- start from the game's two default windows (General + Combat Log)
+    -- (while it closes every window, don't let Place re-show the old Loot frame)
+    chatResetting = true
     if FCF_ResetChatWindows then pcall(FCF_ResetChatWindows) end
+    chatResetting = false
+    self.lootFrame = nil
+    self.lootPlaced = false
     local function set(cf, name, groups)
         if not cf then return end
         FCF_SetWindowName(cf, name)
@@ -677,12 +799,22 @@ function A:SetupChatTabs()
             end
         end
         set(cf, t[1], t[2])
+        -- Loot is not docked: it is the separate bottom-right panel
+        if t[1] == "Loot" and cf then
+            self.lootFrame = cf
+            if FCF_UnDockFrame then pcall(FCF_UnDockFrame, cf) end
+        end
     end
     FCF_SelectDockFrame(ChatFrame1)
     self:HideCombatLog()
     self.db.chatSetupDone = self.db.chatSetupDone or {}
     self.db.chatSetupDone[CharKey()] = true
     self:SetChatFontSize(self.db.chatFontSize)
+    Anchor()
+    PaintAllTabs()
+    self:ApplyChatTabs()
+    self:PlaceChatEditBoxes()
+    self.lootPlaced = true
     self:Print("chat tabs set up: Global, Loot, Guild, Whisper, Raid/Party.")
 end
 
@@ -753,6 +885,37 @@ local function HookOtherFaction()
     f:SetScript("OnEvent", function() known = nil end)
 end
 
+-- The game's tab row scrolls itself to the selected tab every frame it is
+-- "dirty". Right after the chat is re-anchored (UI scale change, the tab row
+-- re-pinned to the header) the scroll area or a tab can have no size for a
+-- frame, and the game's code then fails (FCFDockScrollFrame_JumpToTab: bad
+-- argument to 'min'). Skip that frame: it is done again once they have one.
+local function GuardDockScroll()
+    local orig = FCFDockScrollFrame_JumpToTab
+    if not orig or A.dockScrollGuarded then return end
+    A.dockScrollGuarded = true
+    local function ready(f)
+        if type(f) ~= "table" or not f.GetName then return true end
+        local tab = (f:GetName() and _G[f:GetName() .. "Tab"]) or f
+        return not tab.GetLeft or (tab:GetLeft() and tab:GetRight()) and true or false
+    end
+    FCFDockScrollFrame_JumpToTab = function(self, leftTab, rightTab, ...)
+        if not (self and self.GetLeft and self:GetLeft() and self:GetRight()) then return end
+        if self.GetHorizontalScrollRange and not self:GetHorizontalScrollRange() then return end
+        local child = self.GetScrollChild and self:GetScrollChild()
+        if child and not (child:GetLeft() and child:GetRight()) then return end
+        if not ready(leftTab) or not ready(rightTab) then return end
+        local ok, err = pcall(orig, self, leftTab, rightTab, ...)
+        if not ok and not tostring(err):find("'min'") and not tostring(err):find("'max'") then
+            error(err, 0)
+        end
+    end
+end
+
+-- installed as soon as this file loads (before the game's first tab-row
+-- update, and whether or not the chat module is on)
+GuardDockScroll()
+
 function A:BuildChat()
     local box = CreateFrame("Frame", "HUIChat", UIParent)
     box:SetFrameStrata("BACKGROUND")
@@ -771,6 +934,28 @@ function A:BuildChat()
     header:SetHeight(HEADER)
     -- the header shares the chat box backdrop: no strip, no divider line
     self.chatHeader = header
+
+    -- the Loot window's own box (bottom-right), same look as the chat box
+    local lootBox = CreateFrame("Frame", "HUIChatLoot", UIParent)
+    lootBox:SetFrameStrata("BACKGROUND")
+    self:Size(lootBox, chatW, BOX_H)
+    self:SetTemplate(lootBox, 0.80)
+    self.lootBox = lootBox
+    local lootHeader = CreateFrame("Frame", "HUIChatLootHeader", lootBox)
+    lootHeader:SetPoint("TOPLEFT", 1, -1)
+    lootHeader:SetPoint("TOPRIGHT", -1, -1)
+    lootHeader:SetHeight(HEADER)
+    self.lootHeader = lootHeader
+    -- nothing to show until a Loot window exists (new characters get one a
+    -- moment after login when the tabs are set up)
+    local lootWin = self:LootFrame()
+    if not lootWin then
+        lootBox:Hide()
+    elseif ChatFrame_RemoveMessageGroup then
+        -- tradeskill messages don't belong in the Loot panel; also clears them
+        -- from the saved chat settings of characters set up before this change
+        ChatFrame_RemoveMessageGroup(lootWin, "TRADESKILLS")
+    end
 
     for i = 1, (NUM_CHAT_WINDOWS or 7) do SkinWindow(_G["ChatFrame" .. i]) end
     SkinEditBox(ChatFrameEditBox)  -- older single edit box
@@ -792,7 +977,7 @@ function A:BuildChat()
         if cf then hooksecurefunc(cf, "SetPoint", Anchor) end
     end
     for _, fn in ipairs({ "FCF_RestorePositionAndDimensions", "FCFDock_ForceReanchoring",
-        "FCFDock_AddChatFrame", "FCF_DockFrame", "FCF_UnDockFrame" }) do
+        "FCFDock_AddChatFrame", "FCF_DockFrame", "FCF_UnDockFrame", "FCF_SetTabPosition" }) do
         if _G[fn] then hooksecurefunc(fn, Anchor) end
     end
     SkinCombatLog()
@@ -866,6 +1051,11 @@ function A:BuildChat()
     self:SetChatFontSize(self.db.chatFontSize)
 
     self:RegisterMover("Chat", box, "Chat")
+    -- hidden in unlock mode: the whole chat fades out (see the mouseover fade
+    -- below); it comes back while you type
+    self.hideHandlers.Chat = function() end
+    self:RegisterMover("ChatLoot", lootBox, "Loot chat")
+    self.hideHandlers.ChatLoot = function() end
     self:ResizeChat()
     self:ApplyChatTabs()
     local cc = CreateFrame("Frame")
@@ -900,25 +1090,31 @@ end
 ------------------------------------------------------------------------
 do
     local FADE_OUT, FADE_IN = 0.4, 0.12   -- seconds
-    local k = 1                           -- current visibility, 1 = normal
+    local k, kLoot = 1, 1                 -- current visibility, 1 = normal (main chat, Loot panel)
     local lastActive = GetTime()
     local base = {}                       -- each frame's own alpha when the fade began
-    local list = {}
+    local mainList, lootList = {}, {}
 
-    local function Add(f) if f then list[#list + 1] = f end end
+    local function Add(list, f) if f then list[#list + 1] = f end end
     local function Frames()
-        wipe(list)
-        Add(A.chatBox)
-        Add(GeneralDockManager)
-        Add(_G.HUICombatTimer)
-        Add(CombatLogQuickButtonFrame_Custom)
+        wipe(mainList)
+        wipe(lootList)
+        Add(mainList, A.chatBox)
+        Add(mainList, GeneralDockManager)
+        Add(mainList, _G.HUICombatTimer)
+        Add(mainList, CombatLogQuickButtonFrame_Custom)
+        local loot, lootHeader = A.lootFrame, A.lootHeader
         for i = 1, (NUM_CHAT_WINDOWS or 10) do
             local cf = _G["ChatFrame" .. i]
-            if cf and cf:IsShown() then Add(cf) end
+            if cf and cf:IsShown() and cf ~= loot then Add(mainList, cf) end
             local tab = _G["ChatFrame" .. i .. "Tab"]
-            if tab and tab:IsShown() then Add(tab) end
+            if tab and tab:IsShown() then
+                if lootHeader and tab:GetParent() == lootHeader then Add(lootList, tab) else Add(mainList, tab) end
+            end
         end
-        return list
+        if A.lootBox and A.lootBox:IsShown() then Add(lootList, A.lootBox) end
+        if loot and loot:IsShown() then Add(lootList, loot) end
+        return mainList, lootList
     end
 
     local function Typing()
@@ -931,8 +1127,11 @@ do
     end
 
     local function Hovered()
-        local box, t = A.chatBox, _G.HUICombatTimer
-        return (box and MouseIsOver(box)) or (t and t:IsShown() and MouseIsOver(t))
+        local box, t, lb = A.chatBox, _G.HUICombatTimer, A.lootBox
+        if box and MouseIsOver(box) then return true end
+        if t and t:IsShown() and MouseIsOver(t) then return true end
+        if lb and lb:IsShown() and MouseIsOver(lb) then return true end
+        return false
     end
 
     local f = CreateFrame("Frame")
@@ -946,19 +1145,32 @@ do
         else
             -- hover / typing checked 20 times a second, not every frame
             hoverAcc = hoverAcc + el
-            if hoverAcc >= 0.05 or k < 1 then
+            if hoverAcc >= 0.05 or k < 1 or kLoot < 1 then
                 hoverAcc = 0
                 if Hovered() or Typing() then lastActive = now end
             end
         end
         local want = (db.chatMouseover and now - lastActive >= (db.chatMouseoverDelay or 1)) and 0 or 1
-        if k >= 1 and want >= 1 then return end   -- normal: hands off
-        if k > want then k = math.max(want, k - el / FADE_OUT) else k = math.min(want, k + el / FADE_IN) end
-        for _, fr in ipairs(Frames()) do
+        local wantMain, wantLoot = want, want
+        -- hidden in unlock mode: gone, except while you type
+        local hidden = db.hiddenFrames
+        if hidden and (hidden.Chat or hidden.ChatLoot) and not A.unlocked and not Typing() then
+            if hidden.Chat then wantMain = 0 end
+            if hidden.ChatLoot then wantLoot = 0 end
+        end
+        if k >= 1 and wantMain >= 1 and kLoot >= 1 and wantLoot >= 1 then return end   -- normal: hands off
+        if k > wantMain then k = math.max(wantMain, k - el / FADE_OUT) else k = math.min(wantMain, k + el / FADE_IN) end
+        if kLoot > wantLoot then kLoot = math.max(wantLoot, kLoot - el / FADE_OUT) else kLoot = math.min(wantLoot, kLoot + el / FADE_IN) end
+        local mainFrames, lootFrames = Frames()
+        for _, fr in ipairs(mainFrames) do
             if not base[fr] then base[fr] = fr:GetAlpha() end
             fr:SetAlpha(base[fr] * k)
         end
-        if k >= 1 then wipe(base) end   -- back to normal: their own alphas restored
+        for _, fr in ipairs(lootFrames) do
+            if not base[fr] then base[fr] = fr:GetAlpha() end
+            fr:SetAlpha(base[fr] * kLoot)
+        end
+        if k >= 1 and kLoot >= 1 then wipe(base) end   -- back to normal: their own alphas restored
     end))
 
     -- settings changed: start counting again from now

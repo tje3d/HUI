@@ -94,6 +94,43 @@ local function SetColor(cb, c)
 end
 A.SetCastbarColor = SetColor
 
+-- Latency: a coloured block on the inner right side of your own cast bar,
+-- as wide as the time between pressing the spell and the server starting it
+-- (falls back to the world latency the game reports).
+local sentAt, lastLag
+local function LagSeconds()
+    if lastLag then return lastLag end
+    local _, _, ms = GetNetStats()
+    return (ms or 0) / 1000
+end
+
+local function UpdateLatency(cb)
+    local lat = cb.latency
+    local db = DB()
+    if cb ~= A.playerCastbar or not db.latency or not cb.total or cb.total <= 0 then
+        if lat then lat:Hide() end
+        return
+    end
+    if not lat then
+        lat = cb.bar:CreateTexture(nil, "OVERLAY")
+        lat:SetTexture(A.media.blank)
+        cb.latency = lat
+    end
+    local c = db.latencyColor or { r = 1, g = 0.1, b = 0.1, a = 0.55 }
+    lat:SetVertexColor(c.r, c.g, c.b, c.a or 0.55)
+    local w = cb.bar:GetWidth() or 0
+    local frac = LagSeconds() / cb.total
+    if frac > 1 then frac = 1 end
+    local lw = A:Snap(cb.bar, w * frac)
+    if lw <= 0 then lat:Hide() return end
+    lat:ClearAllPoints()
+    lat:SetPoint("TOPRIGHT", cb.bar, "TOPRIGHT", 0, 0)
+    lat:SetPoint("BOTTOMRIGHT", cb.bar, "BOTTOMRIGHT", 0, 0)
+    lat:SetWidth(lw)
+    lat:Show()
+end
+A.UpdateCastbarLatency = UpdateLatency
+
 local function Start(cb, channel)
     local name, text, tex, startT, endT, notInt, castID, _
     if channel then
@@ -102,6 +139,9 @@ local function Start(cb, channel)
         name, _, text, tex, startT, endT, _, castID, notInt = UnitCastingInfo(cb.unit)
     end
     if not name then return false end
+    -- a new cast while the last one still fades out on the hidden cooldown
+    -- manager: hiding it sends the bar to its own spot first (see OnHide below)
+    if cb == A.playerCastbar and cb.fading and A.CDM and A.CDM.castbarWait then cb:Hide() end
     cb.castID = castID   -- the game's number for this cast (nil for channels)
     if cb == A.playerCastbar and DB().hidePlayer then cb:Hide() return false end
     cb.channel = channel
@@ -114,6 +154,7 @@ local function Start(cb, channel)
     cb.text:SetText(name)
     cb.icon:SetTexture(tex)
     cb.tenths = nil
+    UpdateLatency(cb)
     -- every cast uses the dark background colour, like the other frames
     do
         SetColor(cb, A.colors.castbar)
@@ -134,6 +175,7 @@ local function FadeOut(cb, failed)
     cb.time:SetText("")
     cb.tenths = nil
     HideTicks(cb)
+    if cb.latency then cb.latency:Hide() end
     cb.fading = 0.5
 end
 
@@ -191,6 +233,15 @@ end
 
 local function OnEvent(cb, event, unit, _, _, castID)
     if unit ~= cb.unit then return end
+    if event == "UNIT_SPELLCAST_SENT" then
+        sentAt = GetTime()
+        return
+    end
+    if (event == "UNIT_SPELLCAST_START" or event == "UNIT_SPELLCAST_CHANNEL_START") and sentAt and unit == "player" then
+        local lag = GetTime() - sentAt
+        sentAt = nil
+        if lag >= 0 and lag < 2 then lastLag = lag end
+    end
     if event == "UNIT_SPELLCAST_START" then
         Start(cb, false)
     elseif event == "UNIT_SPELLCAST_CHANNEL_START" then
@@ -223,6 +274,7 @@ local events = {
     "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_DELAYED",
     "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_UPDATE", "UNIT_SPELLCAST_CHANNEL_STOP",
     "UNIT_SPELLCAST_INTERRUPTIBLE", "UNIT_SPELLCAST_NOT_INTERRUPTIBLE",
+    "UNIT_SPELLCAST_SENT",
 }
 
 function A:CreateCastbar(name, unit, width, height, parent)
@@ -271,6 +323,12 @@ function A:BuildCastbars()
     self:ApplyPosition("PlayerCastbar", pcb)
     self:RegisterMover("PlayerCastbar", pcb, "Player Castbar")
     self.playerCastbar = pcb
+    -- the cooldown manager hid during a cast (mounting): the bar kept its place
+    -- and width until now, so it never stretches while still on screen
+    pcb:HookScript("OnHide", function(cb)
+        local CDM = A.CDM
+        if CDM and CDM.castbarWait and not cb:IsShown() then CDM:RefreshCastbar() end
+    end)
 
     -- Target: attached under the target frame (below combo points)
     local t = self.units.Target

@@ -486,7 +486,7 @@ local function ShiftName(f, on)
         if p ~= "TOPLEFT" then return end
     end
     if on then
-        local want = (f.huiNameBaseX or x) + A:DP(9) * A:PX(f)
+        local want = (f.huiNameBaseX or x) + A:DPU(9, f)
         if not f.huiNameBaseX then f.huiNameBaseX = x end
         if math.abs(x - want) > 0.001 then n:SetPoint("TOPLEFT", rel, rp, want, y) end
     elseif f.huiNameBaseX then
@@ -505,19 +505,20 @@ function A:ThreatSquare(f)
     if f.threatReserve and f.health then
         -- raid: smaller, against the left edge of the health bar and centred
         -- on the name line (the name starts right after it)
-        local s = A:DP(A.RAID_THREAT_SIZE) * px
+        local s = A:DPU(A.RAID_THREAT_SIZE, f)
         if f.name then
             -- centred on the letters: the game draws the name well below the
             -- middle of its box (measured in game: 6px lower than the box centre)
             sq:SetPoint("LEFT", f.health, "LEFT", -px, 0)
-            sq:SetPoint("TOP", f.name, "TOP", 0, -(A:Snap(f, ((f.name:GetHeight() or 13) - s) / 2) + A:DP(6) * px))
+            -- (+2px lower than that, by request)
+            sq:SetPoint("TOP", f.name, "TOP", 0, -(A:Snap(f, ((f.name:GetHeight() or 13) - s) / 2) + A:DPU(6, f)) - 2 * px)
         else
-            sq:SetPoint("TOPLEFT", f.health, "TOPLEFT", 0, -px)
+            sq:SetPoint("TOPLEFT", f.health, "TOPLEFT", 0, -3 * px)
         end
         sq:SetWidth(s); sq:SetHeight(s)
     else
-        sq:SetPoint("TOPLEFT", f, "TOPLEFT", A:DP(2) * px, -A:DP(2) * px)
-        sq:SetWidth(A:DP(8) * px); sq:SetHeight(A:DP(8) * px)   -- 1px black edge around a 6px colour fill
+        sq:SetPoint("TOPLEFT", f, "TOPLEFT", A:DPU(2, f), -A:DPU(2, f))
+        sq:SetWidth(A:DPU(8, f)); sq:SetHeight(A:DPU(8, f))   -- 1px black edge around a 6px colour fill
     end
     sq.bd = sq:CreateTexture(nil, "BACKGROUND")
     sq.bd:SetTexture(0, 0, 0, 1)
@@ -730,31 +731,23 @@ function A:BuildUnitFrames()
     end
     -- aura icons: x / y / spacing are in real screen pixels; size from settings
     local AS = self.db.auraSize
-    self:AddAuraGroup(player, {   -- your debuffs above the player frame
-        filter = "HARMFUL", num = 8, size = AS, perRow = 8,
-        point = "BOTTOMLEFT", relPoint = "TOPLEFT", x = 0, y = 1, mouse = true, showTime = true,
-        blacklist = true, hideOption = "hidePlayerDebuffs",
-    })
+    -- (no debuff icons above the player frame)
 
     local target = self:CreateUnitFrame("Target", "target", {
         width = 220, height = 38, power = 5, fontSize = 13,
         hpFormat = "both", showLevel = true, nameLen = 22,
         twoLine = true, totName = true, powerPct = true,
     })
-    local half = math.floor(220 / 2 / (AS + 1))
-    local rows = math.max(1, math.floor(self.db.targetAuraRows or 1))   -- rows grow upwards
-    self:AddAuraGroup(target, {   -- debuffs: top, left side
-        filter = "HARMFUL", num = half * rows, size = AS, perRow = half,
-        point = "BOTTOMLEFT", relPoint = "TOPLEFT", x = 0, y = 1,
-        mouse = true, desatOthers = true, onlyMineOption = "onlyMyDebuffs", showTime = true,
-        hideNames = { [GetSpellInfo(69127) or "Chill of the Throne"] = true,   -- Chill of the Throne (ICC)
-            [GetSpellInfo(33198) or "Misery"] = true },                       -- Misery (shadow priests)
-        userHide = "targetDebuffBlacklist",
-    })
-    self:AddAuraGroup(target, {   -- buffs: top, right side
-        filter = "HELPFUL", num = half * rows, size = AS, perRow = half,
+    -- target: buffs only (no debuffs), over the whole width, from the right
+    -- edge growing left, a bit smaller than the other auras; friendly
+    -- targets too. Extra rows (Unit Frames > Target: aura rows) stack upwards.
+    local BS = math.max(12, math.floor(AS * 0.8 + 0.5))
+    local perRow = math.max(1, math.floor((220 + 1) / (BS + 1)))
+    local rows = math.max(1, math.floor(self.db.targetAuraRows or 1))
+    self:AddAuraGroup(target, {
+        filter = "HELPFUL", num = math.min(40, perRow * rows), size = BS, perRow = perRow,
         point = "BOTTOMRIGHT", relPoint = "TOPRIGHT", x = 0, y = 1, growX = -1,
-        mouse = true, showTime = true, enemyOnly = true,
+        mouse = true, showTime = true,
     })
 
     local focus = self:CreateUnitFrame("Focus", "focus", {
@@ -789,6 +782,22 @@ function A:BuildUnitFrames()
             b:SetPoint("TOP", holder, "TOP", 0, -(i - 1) * (self:Snap(b, BH) + self:Snap(b, GAP)))
         end
         self:UpdateBossVisibility()
+        -- scaled in unlock mode: the boss frames with their holder
+        self.scaleHandlers.units = function(s)
+            for i = 1, 4 do
+                local b = A.units["Boss" .. i]
+                if b then b:SetScale(A.db.scale * s) end
+            end
+        end
+        -- hidden in unlock mode: the boss frames (children of UIParent, placed on the holder)
+        self.hideHandlers.Boss = function(hide)
+            for i = 1, 4 do
+                local b = A.units["Boss" .. i]
+                if b then
+                    if hide then b:SetParent(A.hider) else b:SetParent(UIParent) end
+                end
+            end
+        end
         -- default: 1px under the target's castbar, left edges lined up, the
         -- stack growing downwards (a position saved in unlock mode wins).
         -- Hung from the target frame at the castbar's offset, not from the
@@ -819,7 +828,7 @@ function A:BuildUnitFrames()
                 if A.db.positions.Pet then
                     f:SetPoint(p[1], UIParent, p[2], p[3], p[4])
                 else
-                    f:SetPoint("TOPLEFT", A.units.Player, "BOTTOMLEFT", 0, -A:PX(A.units.Player))
+                    f:SetPoint("TOPLEFT", A.units.Player, "BOTTOMLEFT", 0, -A:PX(f))   -- offsets are in the pet frame's own scale
                 end
             end)
         else

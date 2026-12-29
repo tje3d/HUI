@@ -37,6 +37,33 @@ local function HideMacro(b)
     if A.db.showMacro then m:Show() else m:Hide() end
 end
 
+-- Other button skins (Lorti UI, rActionButtonStyler and the skins built on
+-- it) restyle every Blizzard action button they find: gloss / shadow art, a
+-- dark frame around the button, icons cropped and moved in, their own fonts
+-- and cooldown numbers - and Lorti redoes the pet and stance buttons on every
+-- update. HUI's buttons are closed to all of that; with HUI's action bars off
+-- nothing here runs, so those addons skin the game's bars as usual.
+local noop = function() end
+local fakeBg = CreateFrame("Frame")
+fakeBg:Hide()
+local function Guard(b)
+    -- rActionButtonStyler / Lorti: "already styled" (their main button
+    -- styler then skips the button), and a background already there (no
+    -- shadow frame gets added around the pet / stance buttons)
+    b.rABS_Styled = true
+    if b.bg == nil then b.bg = fakeBg end
+    -- Lorti's cooldown numbers: this spiral is "not a bar button" to it
+    local cd = Region(b, "Cooldown")
+    if cd then cd.lortiIsBar = false end
+    -- the art they swap in: HUI's flat highlight / pushed / checked / flash
+    -- textures and the icon's crop and size stay as HUI set them
+    b.SetHighlightTexture, b.SetPushedTexture, b.SetCheckedTexture = noop, noop, noop
+    local flash = Region(b, "Flash")
+    if flash then flash.SetTexture = noop end
+    local icon = Region(b, "Icon")
+    if icon then icon.SetTexCoord, icon.SetPoint = noop, noop end
+end
+
 function A:SkinActionButton(b)
     if not b then return end
     if not b.atrSkinned then
@@ -191,6 +218,7 @@ function A:SkinActionButton(b)
                 if macro:GetText() then macro:SetText(macro:GetText()) end
             end
         end
+        Guard(b)
     end
     local hk = Region(b, "HotKey")
     if hk then hk:SetAlpha(self.db.showHotkeys and 1 or 0) end
@@ -220,6 +248,9 @@ function A:LayoutBar(bar)
     local size = self:Snap(bar.holder, self.db.abSize * (bar.sizeMul or 1))   -- whole pixels
     local sp = self.db.abSpacing * self:PX(bar.holder)   -- spacing in real pixels
     local perRow = bar.perRow
+    -- bars 1-4: buttons per row picked on the Action Bars page (12 = one row)
+    local user = self.db.barPerRow and self.db.barPerRow[bar.key]
+    if user and user >= 1 then perRow = math.min(math.floor(user), bar.num) end
     local n = bar.num
     local cols = bar.vertical and math.ceil(n / perRow) or math.min(n, perRow)
     local rows = bar.vertical and math.min(n, perRow) or math.ceil(n / perRow)
@@ -292,6 +323,25 @@ function A:CreateBar(key, label, sets, opts)
         end
     end
     self:RegisterMover(key, holder, label, apply)
+    -- hidden in unlock mode: the buttons (children of the game's bar frames,
+    -- not of the holder) go to the hidden frame; keybinds keep working
+    self.hideHandlers[key] = function(hide)
+        for _, set in ipairs(bar.sets) do
+            for _, b in ipairs(set) do
+                if hide then
+                    if b:GetParent() ~= A.hider then
+                        b.huiParent = b:GetParent()
+                        b:SetParent(A.hider)
+                        if b.atrBg then b.atrBg:SetParent(A.hider) end
+                    end
+                elseif b:GetParent() == A.hider and b.huiParent then
+                    b:SetParent(b.huiParent)
+                    if b.atrBg then b.atrBg:SetParent(b.huiParent) end
+                end
+            end
+        end
+        if hide then holder:Hide() else holder:Show(); A:LayoutBar(bar) end
+    end
     return bar
 end
 
@@ -423,6 +473,14 @@ function A:BuildMenus()
     if MoveMicroButtons then hooksecurefunc("MoveMicroButtons", hideMicro) end
     if UpdateMicroButtons then hooksecurefunc("UpdateMicroButtons", hideMicro) end
 
+end
+
+------------------------------------------------------------------------
+-- Bag button: its own element, built whether or not the action bars are on
+-- (with them off it uses its own saved / default spot)
+------------------------------------------------------------------------
+function A:BuildBagButton()
+    if self.bagButton then return end
     -- bags: one dark square instead of the five bag buttons + key ring.
     -- Left-click opens / closes the bags, right-click the key ring.
     for _, n in ipairs({ "MainMenuBarBackpackButton", "CharacterBag0Slot", "CharacterBag1Slot",
@@ -431,7 +489,8 @@ function A:BuildMenus()
         if f then f:SetParent(A.hider) end
     end
     local bags = CreateFrame("Button", "HUIBags", UIParent)
-    local size = (self.db.abSize or 22) + 4
+    -- its own size (Bags page), not tied to the action button size
+    local size = self.db.bagButtonSize or 45
     self:Size(bags, size, size)
     bags:SetFrameStrata("MEDIUM")
     self:SetTemplate(bags)
@@ -491,18 +550,17 @@ function A:BuildMenus()
     end)
     -- default: 1px right of bars 3 and 4, as tall as the two of them (square);
     -- a position saved in unlock mode wins
+    -- default: 1px right of bar 3, bottom edges lined up; a position saved in
+    -- unlock mode wins. Its size is its own setting (Bags > Bag icon size).
     self:RegisterMover("Bags", bags, "Bags", function(p)
         bags:ClearAllPoints()
+        local sz = A:Snap(bags, A.db.bagButtonSize or 45)
+        bags:SetWidth(sz); bags:SetHeight(sz)
         local b3 = A.bars.Bar3 and A.bars.Bar3.holder
-        local b4 = A.bars.Bar4 and A.bars.Bar4.holder
-        local top, bottom = b4 and b4:GetTop(), b3 and b3:GetBottom()
-        if A.db.positions.Bags or not (top and bottom) then
+        if A.db.positions.Bags or not (b3 and b3:GetBottom()) then
             A:AlignPoint(bags, p[1], UIParent, p[2], A:Snap(bags, p[3]), A:Snap(bags, p[4]))
             return
         end
-        local s = bags:GetEffectiveScale()
-        local h = (top * b4:GetEffectiveScale() - bottom * b3:GetEffectiveScale()) / s
-        bags:SetWidth(h); bags:SetHeight(h)
         bags:SetPoint("BOTTOMLEFT", b3, "BOTTOMRIGHT", A:PX(bags), 0)
     end)
     self:ApplyPosition("Bags", bags)
@@ -726,13 +784,41 @@ function A:BuildActionBars()
             local px = A:PX(holder)
             local w = A.chatBox and A.chatBox:GetWidth()
             if not w then return false end
-            -- mirrors the chat (same 2px edge margin, chat width + 1px in from the right)
+            -- chat width in the bar's own units (the bars can carry a module scale)
+            w = w * A.chatBox:GetEffectiveScale() / holder:GetEffectiveScale()
+            -- mirrors the chat (same 1px edge margin, chat width + 1px in from the right)
             A:AlignPoint(holder, "BOTTOMRIGHT", UIParent, "BOTTOMRIGHT",
-                -(A:Snap(holder, w) + (2 + math.max(A.db.abSpacing, 0)) * px), 2 * px)
+                -(A:Snap(holder, w) + (1 + math.max(A.db.abSpacing, 0)) * px), px)
             return true
         end,
     })
     self:CreateBar("StanceBar", "Stance bar", { Buttons("ShapeshiftButton", 10) }, { perRow = 10, sizeMul = 0.85 })
+
+    -- shaman totem bar: exactly where the stance bar is (bottom-left corners
+    -- together), so moving the stance bar in unlock mode moves it too. The
+    -- game keeps putting it back over its own bar: put it back each time
+    -- (out of combat; it holds secure buttons).
+    local mc = MultiCastActionBarFrame
+    if mc then
+        local function PlaceTotems()
+            local h = A.bars.StanceBar and A.bars.StanceBar.holder
+            if not h then return end
+            if InCombatLockdown() then
+                if not mc.huiQueued then mc.huiQueued = true; A:RunOOC(function() mc.huiQueued = nil; PlaceTotems() end) end
+                return
+            end
+            mc.ignoreFramePositionManager = true
+            mc.huiPlacing = true
+            mc:ClearAllPoints()
+            mc:SetPoint("BOTTOMLEFT", h, "BOTTOMLEFT", 0, 0)
+            mc.huiPlacing = nil
+        end
+        hooksecurefunc(mc, "SetPoint", function(self) if not self.huiPlacing then PlaceTotems() end end)
+        if UIParent_ManageFramePositions then hooksecurefunc("UIParent_ManageFramePositions", PlaceTotems) end
+        mc:HookScript("OnShow", PlaceTotems)
+        PlaceTotems()
+        A.PlaceTotemBar = PlaceTotems
+    end
 
     -- main bar: empty slots stay on screen (dark slot + border) like bars 2-5.
     -- Blizzard hides an empty ActionButton unless its "showgrid" count is above
@@ -1069,7 +1155,7 @@ do
     end
 
     hooksecurefunc("CooldownFrame_SetTimer", A:PerfWrap("Action bars: cooldown numbers (hook)", function(cd, start, duration, enable)
-        if not A.db or A.db.cdNumbers == false or not cd then return end
+        if not A.db or A.db.abCdNumbers == false or not cd then return end
         -- this hook runs for every cooldown spiral in the UI: whether it sits
         -- on a bar button is worked out once per spiral
         local isBar = cd.huiIsBar
@@ -1097,4 +1183,25 @@ do
             o.sec = nil
         end
     end))
+end
+
+
+------------------------------------------------------------------------
+-- No "pressed" effect on action buttons (key press or click): the pushed
+-- texture stays invisible on every button, HUI's bars or the game's own.
+------------------------------------------------------------------------
+function A:NoPushedEffect()
+    local function off(b)
+        local t = b and b.GetPushedTexture and b:GetPushedTexture()
+        if t then t:SetAlpha(0) end
+    end
+    local sets = {
+        { "ActionButton", 12 }, { "BonusActionButton", 12 }, { "MultiBarBottomLeftButton", 12 },
+        { "MultiBarBottomRightButton", 12 }, { "MultiBarRightButton", 12 }, { "MultiBarLeftButton", 12 },
+        { "PetActionButton", 10 }, { "ShapeshiftButton", 10 }, { "PossessButton", 2 },
+        { "MultiCastActionButton", 12 }, { "VehicleMenuBarActionButton", 6 },
+    }
+    for _, s in ipairs(sets) do
+        for i = 1, s[2] do off(_G[s[1] .. i]) end
+    end
 end

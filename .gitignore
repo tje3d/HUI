@@ -1,4 +1,5 @@
 _backup_before_perf/
+_backup_*/
 DBM/
 Thumbs.db
 .DS_Store

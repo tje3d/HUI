@@ -453,7 +453,7 @@ end
 -- where raid names start: just after the aggro square (the letters' own
 -- left edge leaves the gap), and 2px higher than the old 1-unit inset
 function A:RaidNameX(f)
-    return (self:DP(self.RAID_THREAT_SIZE or 6) - 2) * self:PX(f)
+    return (self:DP((self.RAID_THREAT_SIZE or 6) * self:FrameModuleScale(f)) - 2) * self:PX(f)
 end
 function A:RaidNameY(f)
     return -1 + 2 * self:PX(f)
@@ -622,8 +622,9 @@ function A:InitRaidButton(b)
     })
 
     b.UpdateBorder = UpdateBorder
-    b:SetScript("OnEnter", UnitFrame_OnEnter)
-    b:SetScript("OnLeave", UnitFrame_OnLeave)
+    -- no tooltips on raid frames
+    b:SetScript("OnEnter", nil)
+    b:SetScript("OnLeave", nil)
     b:HookScript("OnShow", function(self)
         self.unit = self:GetAttribute("unit")
         A:UpdateAll(self)
@@ -654,7 +655,7 @@ function A:RaidSizes()
     if lay.width and lay.width > 0 then
         self.RAID_W = lay.width * k
     else
-        self.RAID_W = self:DP(self.RAID_BTN_PX * k) * px
+        self.RAID_W = self:DP(self.RAID_BTN_PX * k * self:ModuleScale("raid")) * px
     end
     self.RAID_H, self.RAID_GAP = lay.height * k, lay.gap
     if lay.lockAspect then self.RAID_H = self.RAID_W * A.RAID_ASPECT end
@@ -665,6 +666,40 @@ function A:RaidSizes()
     self.raidDims = { W = W, H = H, GAP = GAP, cols = cols }
     -- only groups 1-5 show: the block is 5 x 5 either way
     self:Size(holder, 5 * (W + GAP) - GAP, 5 * (H + GAP) - GAP)
+end
+
+-- the raid block's size (holder units) for a button scale k, without
+-- changing anything (for the other spec's box in unlock mode)
+function A:RaidBlockSize(k)
+    local lay, holder = self.db.raidLayout, self.raidHolder
+    local px = self:PX(holder)
+    local W
+    if lay.width and lay.width > 0 then W = lay.width * k else W = self:DP(self.RAID_BTN_PX * k * self:ModuleScale("raid")) * px end
+    local H = lay.height * k
+    if lay.lockAspect then H = W * A.RAID_ASPECT end
+    W, H = self:Snap(holder, W), self:Snap(holder, H)
+    local GAP = lay.gap * px
+    return 5 * (W + GAP) - GAP, 5 * (H + GAP) - GAP
+end
+
+-- Unlock mode shows both raid positions: the box on the raid frames is the
+-- spec you are in, a second box ("RaidAlt", an empty stand-in frame) is the
+-- other one. Each is moved / reset on its own.
+function A:UpdateRaidAlt()
+    local alt, m = self.raidAlt, self.movers and self.movers.RaidAlt
+    if not (alt and m and self.raidHolder) then return end
+    local healerNow = self.raidPosKey == "RaidHealer"
+    local other = healerNow and "Raid" or "RaidHealer"
+    m.key = other
+    local k = (not healerNow and self.db.healerLayout ~= false) and (self.db.healerScale or 1.3) or 1
+    alt:SetScale(self.db.scale)
+    local w, h = self:RaidBlockSize(k)
+    alt:SetWidth(w); alt:SetHeight(h)
+    local base = self.db.modules.party and "Raid frames" or "Raid / Party frames"
+    m.text:SetText(base .. (other == "RaidHealer" and "  (healer)" or "  (DPS / tank)"))
+    if InCombatLockdown() then return end
+    self:ApplyPosition(other, alt)
+    if m:IsShown() and self.PlaceMoverPublic then self:PlaceMoverPublic(m) end
 end
 
 -- place the group headers and size every button (out of combat)
@@ -703,6 +738,7 @@ function A:LayoutRaid()
     end
     if self.RebuildFakeRaid then self:RebuildFakeRaid() end
     self:ApplyPosition(self.raidPosKey or "Raid", holder)
+    if self.raidAlt then self:UpdateRaidAlt() end
     if self.layoutOverride and self.playerCastbar then self:ApplyPosition("PlayerCastbar", self.playerCastbar) end
 end
 
@@ -715,8 +751,15 @@ function A:BuildRaid()
     self:RaidSizes()
     self:ApplyPosition(self.raidPosKey or "Raid", holder)
     local partyOn = self.db.modules.party
-    self:RegisterMover("Raid", holder, partyOn and "Raid" or "Raid / Party")
+    self:RegisterMover("Raid", holder, (partyOn and "Raid frames" or "Raid / Party frames") .. "  (DPS / tank)")
     self.raidHolder = holder
+    -- the other spec's spot, as its own box in unlock mode
+    local alt = CreateFrame("Frame", "HUIRaidHolderAlt", UIParent)
+    alt:SetScale(self.db.scale)
+    alt:SetWidth(holder:GetWidth()); alt:SetHeight(holder:GetHeight())
+    self.raidAlt = alt
+    self:RegisterMover("RaidAlt", alt, "Raid frames  (healer)")
+    if self.movers.RaidAlt then self.movers.RaidAlt.noHide = true end
 
     self.raidHeaders = {}
     for g = 1, 8 do
@@ -1167,7 +1210,7 @@ end
 -- screen pixels, measured on an invisible stand-in so the frame itself stays put
 local proxy
 local function NormalRect(key, frame)
-    local p = A:GetPosition(key)
+    local p = frame and A:GetPosition(key, frame)
     if not (p and frame) then return end
     proxy = proxy or CreateFrame("Frame", nil, UIParent)
     proxy:SetScale(frame:GetScale())
@@ -1175,14 +1218,42 @@ local function NormalRect(key, frame)
     proxy:SetHeight(frame:GetHeight())
     A:AlignPoint(proxy, p[1], UIParent, p[2], A:Snap(frame, p[3]), A:Snap(frame, p[4]))
     local s = proxy:GetEffectiveScale()
-    local r, b, t = proxy:GetRight(), proxy:GetBottom(), proxy:GetTop()
+    local r, b, t, l = proxy:GetRight(), proxy:GetBottom(), proxy:GetTop(), proxy:GetLeft()
     if not (r and b and t) then return end
-    return r * s, b * s, t * s
+    return r * s, b * s, t * s, l and l * s
 end
+A.NormalRect = NormalRect
 
 -- DPS / tank: the player cast bar fills the gap between the player and target
 -- frames, 1px from each, at its own height on screen (its saved / default spot)
+-- DPS / tank with the cooldown manager: player and target frames 1px from
+-- its left and right sides, tops level with it. Placed against UIParent
+-- (never hung on the module), so the module can change size / hide in combat.
+local function CDMSides(t)
+    local CDM = A.CDM
+    if not (CDM and A.units and A.units.Player and A.units.Target) then return end
+    local function normal(key, f)
+        local p = A:GetPosition(key, f)
+        if p then A:AlignPoint(f, p[1], UIParent, p[2], A:Snap(f, p[3]), A:Snap(f, p[4])) end
+    end
+    t.Player = function(f)
+        local r = CDM.SidesRect and CDM:SidesRect()
+        if not r then return normal("Player", f) end
+        local fe = f:GetEffectiveScale()
+        A:AlignPoint(f, "TOPRIGHT", UIParent, "BOTTOMLEFT", A:Snap(f, r.l / fe) - A:PX(f), A:Snap(f, r.t / fe))
+    end
+    t.Target = function(f)
+        local r = CDM.SidesRect and CDM:SidesRect()
+        if not r then return normal("Target", f) end
+        local fe = f:GetEffectiveScale()
+        A:AlignPoint(f, "TOPLEFT", UIParent, "BOTTOMLEFT", A:Snap(f, r.r / fe) + A:PX(f), A:Snap(f, r.t / fe))
+    end
+end
+
 local function FitCastbarOverride()
+    local t = {}
+    CDMSides(t)
+    local cast = (function()
     local onCDM = A.CDM and A.CDM.CastbarActive and A.CDM:CastbarActive()
     if A.db.castbar and A.db.castbar.fitBetween == false and not onCDM then return nil end
     local pl, tg = A.units and A.units.Player, A.units and A.units.Target
@@ -1193,7 +1264,7 @@ local function FitCastbarOverride()
             if A.CDMPlaceCastbar and A:CDMPlaceCastbar(f) then return end
             if A.db.castbar and A.db.castbar.fitBetween == false then
                 if f.atrNormalW then f:SetWidth(f.atrNormalW) end
-                local p = A:GetPosition("PlayerCastbar")
+                local p = A:GetPosition("PlayerCastbar", f)
                 A:AlignPoint(f, p[1], UIParent, p[2], A:Snap(f, p[3]), A:Snap(f, p[4]))
                 return
             end
@@ -1205,7 +1276,7 @@ local function FitCastbarOverride()
             if not (b1 and t2) or gap < 60 then
                 -- frames too close (or not placed yet): the normal bar
                 if f.atrNormalW then f:SetWidth(f.atrNormalW) end
-                local p = A:GetPosition("PlayerCastbar")
+                local p = A:GetPosition("PlayerCastbar", f)
                 A:AlignPoint(f, p[1], UIParent, p[2], A:Snap(f, p[3]), A:Snap(f, p[4]))
                 return
             end
@@ -1215,6 +1286,9 @@ local function FitCastbarOverride()
             f:SetPoint("BOTTOMRIGHT", tg, "TOPLEFT", -px, dy)
         end,
     }
+    end)()
+    if cast then t.PlayerCastbar = cast.PlayerCastbar end
+    return next(t) and t or nil
 end
 
 A.FitCastbarOverride = FitCastbarOverride
@@ -1265,10 +1339,12 @@ function A:UpdateRaidSpecPosition()
                 f:SetPoint("TOPLEFT", holder, "TOPRIGHT", gap, 0)
             end,
             PlayerCastbar = function(f)
+                -- pinned to both top corners of the raid block: always its
+                -- exact width, whatever scale either module has
                 local px = A:PX(f)
-                f:SetWidth(holder:GetWidth())
                 f:ClearAllPoints()
                 f:SetPoint("BOTTOMLEFT", holder, "TOPLEFT", 0, px)
+                f:SetPoint("BOTTOMRIGHT", holder, "TOPRIGHT", 0, px)
             end,
             -- party frames follow the player frame, keeping the same offset
             -- from it as in the normal layout (stacked above it, edges lined up)
@@ -1276,7 +1352,12 @@ function A:UpdateRaidSpecPosition()
                 local pl = A.units and A.units.Player
                 local r1, b1 = NormalRect("Party", f)
                 local r2, _, t2 = NormalRect("Player", pl)
-                if not (r1 and r2) then return end
+                if not (r1 and r2) then
+                    -- no HUI player frame (unit frames off): its own spot
+                    local p = A:GetPosition("Party", f)
+                    if p then A:AlignPoint(f, p[1], UIParent, p[2], A:Snap(f, p[3]), A:Snap(f, p[4])) end
+                    return
+                end
                 local s = f:GetEffectiveScale()
                 f:ClearAllPoints()
                 f:SetPoint("BOTTOMRIGHT", pl, "TOPRIGHT", A:Snap(f, (r1 - r2) / s), A:Snap(f, (b1 - t2) / s))
@@ -1299,11 +1380,13 @@ function A:UpdateRaidSpecPosition()
     local m = self.movers and self.movers.Raid
     if m then
         m.key = key
-        local base = self.db.modules.party and "Raid" or "Raid / Party"
-        m.text:SetText(healer and (base .. "  (healer spec)") or base)
+        local base = self.db.modules.party and "Raid frames" or "Raid / Party frames"
+        m.text:SetText(base .. (healer and "  (healer)" or "  (DPS / tank)")
+            .. (self:IsFrameHidden("Raid") and "  |cff888888(hidden)|r" or ""))
     end
     self:ApplyPosition(key, self.raidHolder)
     if m and m:IsShown() and self.PlaceMoverPublic then self:PlaceMoverPublic(m) end
+    self:UpdateRaidAlt()
 end
 
 do

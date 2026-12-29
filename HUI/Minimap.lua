@@ -6,9 +6,9 @@ local A = HUI
 local format = string.format
 local SQUARE_MASK = "Interface\\ChatFrame\\ChatFrameBackground"
 
-function GetMinimapShape()
-    return "SQUARE"
-end
+-- the map is only square while the minimap module is on (set in
+-- BuildMinimap); off, the game's own round minimap stays as it is
+local function SquareShape() return "SQUARE" end
 
 local function UpdateShape()
     if GetCVar("rotateMinimap") == "1" then
@@ -74,7 +74,12 @@ local function BuildInfo()
         self.stats:SetText(fps .. " " .. LABEL:format("FPS") .. " | " .. (ms or 0) .. " " .. LABEL:format("MS"))
     end))
     info:RegisterForClicks("AnyUp")
-    info:SetScript("OnClick", function()
+    info:SetScript("OnClick", function(_, button)
+        -- the clock covers the bottom of the map: middle-click still opens the list
+        if button == "MiddleButton" and A.db.mmMiddleMenu ~= false then
+            A:ToggleMicroList()
+            return
+        end
         if not TimeManagerFrame and LoadAddOn then LoadAddOn("Blizzard_TimeManager") end
         if TimeManager_Toggle then TimeManager_Toggle() end
     end)
@@ -117,14 +122,28 @@ local IGNORE = {
     MinimapPing = true, MinimapToggleButton = true, MiniMapRecordingButton = true,
     GameTimeFrame = true, MinimapNorthTag = true,
 }
--- buttons of the addons HUI carries itself: never shown (their settings are in /hui)
-local HIDE = { LibDBIcon10_DBM = true, LibDBIcon10_Skada = true, DBMMinimapButton = true }
+-- every addon's button is shown in the row (DBM, Skada, WeakAuras ...)
+local HIDE = {}
 local collected, flyout = {}, nil
 local noop = function() end
 local PER = 10
--- button size and gap in real screen pixels: squares, 1px apart, 1px under the map
-local BTN_PX = 17
-local function SZ() return A:DP(BTN_PX) * A:PX(flyout or holder) end
+-- button size and gap in real screen pixels: squares, 1px apart, 1px under
+-- the map. As many buttons of about BTN_PX as fit in the map's width make one
+-- row, sized so the row is as wide as the map (whole pixels, 1px gaps).
+local BTN_PX = 23
+local function MapPx()
+    local h = holder
+    if not h then return 0 end
+    return math.floor(h:GetWidth() / A:PX(h) + 0.5)
+end
+local function SZ()
+    local ref = flyout or holder
+    local want = A:DP(BTN_PX * A:FrameModuleScale(ref))
+    local w = MapPx()
+    if w <= 0 then return want * A:PX(ref) end
+    PER = math.max(1, math.floor((w + 1) / (want + 1)))
+    return math.floor((w - (PER - 1)) / PER) * A:PX(ref)
+end
 local function GP() return A:PX(flyout or holder) end
 
 -- addon buttons in a row under the minimap, filling from the left
@@ -132,6 +151,9 @@ local function LayoutFlyout()
     if not flyout then return end
     local n = 0
     local sz, gp = SZ(), GP()
+    for _, b in ipairs(collected) do
+        if b.atrStyled and b.atrBorder then b.atrBorder:SetThickness(1) end
+    end
     for _, b in ipairs(collected) do
         if b:IsShown() or b.atrForceShow then
             local col, row = n % PER, math.floor(n / PER)
@@ -203,6 +225,9 @@ local function Grab(b)
     b:SetScript("OnDragStop", nil)
     Style(b)
     table.insert(collected, b)
+    -- an addon showing / hiding its button: close the gap in the row
+    b:HookScript("OnShow", function() LayoutFlyout() end)
+    b:HookScript("OnHide", function() LayoutFlyout() end)
 end
 
 local function Collect()
@@ -236,13 +261,19 @@ local function BuildFlyout()
     own:SetHeight(SZ())
     A:SetTemplate(own, 0.95)
     own.atrCustomBg = true
-    own:SetBackdropColor(0.08, 0.02, 0.03, 0.95)
+    -- HUI red square, dark "H" centred in it
+    local ac = A.accent
+    own:SetBackdropColor(ac[1], ac[2], ac[3], 1)
     local ot = own:CreateFontString(nil, "OVERLAY")
-    A:SetFontPx(ot, A.media.font, 12, "OUTLINE")
+    A:SetFontPx(ot, A.media.font, 12, "")
     ot:SetShadowOffset(0, 0)
-    ot:SetPoint("CENTER", own, "CENTER", 0, 0)
     ot:SetJustifyH("CENTER")
-    ot:SetText("|cffc41f3bH|r")
+    ot:SetJustifyV("MIDDLE")
+    -- the game draws letters a pixel below the middle of their box: lift 1px
+    ot:SetPoint("CENTER", own, "CENTER", 0, A:PX(own))
+    ot:SetTextColor(0.1, 0.1, 0.1)
+    ot:SetText("H")
+    own.label = ot
     local ohl = own:CreateTexture(nil, "HIGHLIGHT")
     ohl:SetAllPoints(own)
     ohl:SetTexture(1, 1, 1, 0.15)
@@ -304,17 +335,21 @@ local function BuildFlyout()
         if f then f:SetParent(A.hider); f:Hide() end
     end
 
-    -- addons create their buttons late; look again a few seconds after login
-    local waited = 0
+    -- addons create their buttons late: look again a few times after login
+    -- and whenever another addon loads
+    local waited, checks = 0, { 2, 5, 10, 20, 40 }
     local f = CreateFrame("Frame")
     f:SetScript("OnUpdate", function(self, el)
         waited = waited + el
-        if waited > 5 then
+        if checks[1] and waited > checks[1] then
+            table.remove(checks, 1)
             Collect()
-            LayoutFlyout()
-            self:SetScript("OnUpdate", nil)
+            if not checks[1] then self:SetScript("OnUpdate", nil) end
         end
     end)
+    f:RegisterEvent("ADDON_LOADED")
+    f:RegisterEvent("PLAYER_ENTERING_WORLD")
+    f:SetScript("OnEvent", function() Collect() end)
     LayoutFlyout()
     A.CollectMinimapButtons = Collect
     A.LayoutMinimapButtons = LayoutFlyout
@@ -346,6 +381,8 @@ function A:ResizeMinimap()
     if self.buffHolder and not self.db.positions.Buffs then self:ApplyPosition("Buffs", self.buffHolder) end
     if self.PlaceXPBars then self:PlaceXPBars() end
     self:UpdateMinimapText()
+    -- the button row follows the map's width
+    if self.LayoutMinimapButtons then self.LayoutMinimapButtons() end
 end
 
 local function UpdateCoords()
@@ -437,14 +474,27 @@ local function BuildExtras()
         Minimap:SetZoom(z)
     end))
 
-    -- right-click: tracking menu, middle-click: calendar, left-click: ping
-    Minimap:SetScript("OnMouseUp", function(self, button)
+    -- right-click: tracking menu, middle-click: micro menu list, left-click: ping
+    local function OnMouseUp(self, button)
         if button == "RightButton" and A.db.mmRightTracking and MiniMapTrackingDropDown then
             ToggleDropDownMenu(1, nil, MiniMapTrackingDropDown, "cursor")
-        elseif button == "MiddleButton" and A.db.mmMiddleMenu then
+        elseif button == "MiddleButton" and A.db.mmMiddleMenu ~= false then
             A:ToggleMicroList()
         elseif Minimap_OnClick then
             Minimap_OnClick(self, button)
+        end
+    end
+    Minimap:EnableMouse(true)
+    Minimap:SetScript("OnMouseUp", OnMouseUp)
+    -- another addon (minimap skins) can replace the map's click script after
+    -- HUI loads: put ours back once everything has loaded
+    local fix = CreateFrame("Frame")
+    fix:RegisterEvent("PLAYER_ENTERING_WORLD")
+    fix:SetScript("OnEvent", function(self)
+        self:UnregisterAllEvents()
+        if Minimap:GetScript("OnMouseUp") ~= OnMouseUp then
+            Minimap:EnableMouse(true)
+            Minimap:SetScript("OnMouseUp", OnMouseUp)
         end
     end)
 end
@@ -564,6 +614,7 @@ end
 function A:BuildMinimap()
     local VIS = self.db.mmSize
     local M = Minimap
+    GetMinimapShape = SquareShape
 
     holder = CreateFrame("Frame", "HUIMinimap", UIParent)
     self:Size(holder, VIS)
@@ -653,7 +704,19 @@ function A:BuildMinimap()
     BuildExtras()
     -- zoom resets count from the last wheel turn
     local wheel = M:GetScript("OnMouseWheel")
-    M:SetScript("OnMouseWheel", function(s, d) holder.zoomT = 0; wheel(s, d) end)
+    local function OnWheel(s, d) holder.zoomT = 0; wheel(s, d) end
+    M:SetScript("OnMouseWheel", OnWheel)
+    -- minimap skins loaded after HUI (Lorti UI) put their own wheel script on
+    -- the map: put HUI's back once everything has loaded
+    local wfix = CreateFrame("Frame")
+    wfix:RegisterEvent("PLAYER_ENTERING_WORLD")
+    wfix:SetScript("OnEvent", function(self)
+        self:UnregisterAllEvents()
+        if M:GetScript("OnMouseWheel") ~= OnWheel then
+            M:EnableMouseWheel(true)
+            M:SetScript("OnMouseWheel", OnWheel)
+        end
+    end)
     HideClock()
     local f = CreateFrame("Frame")
     f:RegisterEvent("ADDON_LOADED")
@@ -671,6 +734,16 @@ function A:BuildMinimap()
     end
 
     self:RegisterMover("Minimap", holder, "Minimap")
+    -- scaled in unlock mode: the map itself too (it is not a child of the box)
+    self.scaleHandlers.minimap = function(s)
+        Minimap:SetScale(s)
+        A:ResizeMinimap()
+    end
+    -- hidden in unlock mode: the map itself too (it is not a child of the box)
+    self.hideHandlers.Minimap = function(hide)
+        if hide then holder:Hide(); back:Hide(); Minimap:Hide()
+        else holder:Show(); back:Show(); Minimap:Show() end
+    end
     self:ResizeMinimap()
     BuildMicroList()
     -- the map can draw a pixel past its frame: keep the border on top of it

@@ -1,5 +1,10 @@
 # HUI
 
+> **Customized fork — personal modified build.**
+> This repository is a modified version of [helinhof/HUI](https://github.com/helinhof/HUI) (the original addon).
+> It is **not** the original addon and is not maintained by the upstream author. For the original project go to
+> https://github.com/helinhof/HUI.
+
 **A complete UI for World of Warcraft 3.3.5a (WotLK, build 12340) in a single addon.**
 
 HUI is a flat, minimalist UI that replaces the default unit frames, raid and party frames, action bars, cast bars, auras, chat, minimap, bags, tooltips and nameplates. It also adds a cooldown manager with class panels with a layout for every spec, and skins every Blizzard window to match. It works out of the box, what you see in the screenshots is the default profile. You have an option for class color instead of dark theme. Addon usage is 2mb idle and about 5mb in combat.
@@ -25,6 +30,16 @@ HUI is a flat, minimalist UI that replaces the default unit frames, raid and par
   - fast loot, and DELETE typed for you
   - cursor circle, low-health warnings and combat timer
 - **Profiles:** Export every setting as one text string to keep or share, and paste one in to load it.
+
+## Changes in this customized fork
+
+This fork is based on [helinhof/HUI](https://github.com/helinhof/HUI) with personal changes, including:
+
+- **Loot chat panel:** the Loot window is no longer a tab after Global in the main chat header. It is a separate chat box at the bottom-right corner (ElvUI-style), same size/look as the main chat box, with its own Loot tab. It can be moved, reset or hidden from HUI unlock mode ("Loot chat") and follows the chat width/height and edit box settings.
+- **Tradeskill messages:** `TRADESKILLS` is removed from the Loot chat window (and stripped from existing character chat settings on login), so tradeskill messages are not displayed.
+- Other personal tweaks across the UI (cooldown manager, nameplates and aura overlays, action bars, raid/party frames, chat, bags, minimap, options, etc.).
+
+Note: the screenshots above are from the original upstream project and may not show every change in this fork. Backups (`_backup_*`) and `DBM/` are not included in the repository, same as upstream.
 
 ## Screenshots
 

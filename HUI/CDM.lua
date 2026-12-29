@@ -51,7 +51,13 @@ local defaults = {
     comboBar = true,      -- rogues and cat druids: combo points above the power bar
     runeBar = true,       -- death knights: the six runes above the runic power bar
     swingWand = false,    -- casters: a ranged bar for wand "Shoot"
+    swingOffhand = true,  -- dual wield: the off hand bar under the main hand one
     swingText = false,    -- seconds left on the swing bars
+    swingSound = false,   -- a click the moment a main hand swing lands
+    runesHorizontal = false, -- death knights: runes refill left to right instead of bottom to top
+    defensivesOnPlayer = true, -- your self defensives in a row 1px under the player frame
+    procOverlays = true,  -- proc art around the screen centre (Hot Streak, Rime, Sudden Death...)
+    procOverlayScale = 1, -- size of that art
     layouts = {},         -- [character][talent tree] = { { top row }, { bottom row } }
 }
 
@@ -164,6 +170,11 @@ local function CharKey() return (UnitName("player") or "?") .. "-" .. (GetRealmN
 
 -- old entries (glow / readyGlow) become conditions
 local function Normalize(e)
+    -- death knights: Icy Touch / Plague Strike show their disease's picture
+    -- (Frost Fever / Blood Plague); iconId = false keeps the spell's own
+    if e.t ~= "item" and e.iconId == nil then
+        if e.id == 45477 then e.iconId = 55095 elseif e.id == 45462 then e.iconId = 55078 end
+    end
     if e.glow then
         if e.glow == "none" then e.procs = false
         else
@@ -300,11 +311,93 @@ end
 -- Frames
 ------------------------------------------------------------------------
 local holder, power, swingBox, combo, runes
-local rows = { {}, {} }       -- icon buttons per row
+local rows = { {}, {}, {} }   -- icon buttons per row (3 = defensives under the player frame)
 local spare = {}              -- icons not in use
 local plus = {}               -- "+" drop slots (edit mode)
 local swingBars = {}          -- "mh", "oh", "rg"
 local dirty = true
+local defBox                  -- the defensive row (hangs under the player frame)
+
+------------------------------------------------------------------------
+-- Self defensives: shown in their own row under the player frame (growing
+-- right from its left edge), taken out of the two rows. Every one you know
+-- is shown, whether it is in the layout or not.
+------------------------------------------------------------------------
+local DEFENSIVE_IDS = {
+    WARRIOR     = { 871, 12975, 55694, 2565, 23920 },        -- Shield Wall, Last Stand, Enraged Regeneration, Shield Block, Spell Reflection
+    PALADIN     = { 642, 498, 1022, 633, 31821 },             -- Divine Shield, Divine Protection, Hand of Protection, Lay on Hands, Aura Mastery
+    DEATHKNIGHT = { 48792, 48707, 55233, 49222, 49039, 48982 }, -- Icebound Fortitude, Anti-Magic Shell, Vampiric Blood, Bone Shield, Lichborne, Rune Tap (Unbreakable Armor stays in the bottom row: a damage cooldown for frost)
+    DRUID       = { 22812, 61336 },                           -- Barkskin, Survival Instincts
+    HUNTER      = { 19263, 5384 },                            -- Deterrence, Feign Death
+    ROGUE       = { 5277, 31224, 1856 },                      -- Evasion, Cloak of Shadows, Vanish
+    MAGE        = { 45438, 11426 },                           -- Ice Block, Ice Barrier
+    WARLOCK     = { 6229, 29858 },                            -- Shadow Ward, Soulshatter
+    PRIEST      = { 47585, 586 },                             -- Dispersion, Fade
+    SHAMAN      = { 30823 },                                  -- Shamanistic Rage
+}
+-- a talent tree with its own list (replaces the class list): [class][tree]
+local DEFENSIVE_SPEC = {
+    WARRIOR = { [2] = { 871 } },                              -- Fury: Shield Wall only
+}
+local DEFENSIVE_ANY = { 20594 }                               -- Stoneform (dwarves)
+local defEntries = {}         -- id -> entry for defensives not in the layout (kept, so icons stay with them)
+
+local function DefensiveIds()
+    local _, cls = UnitClass("player")
+    local out = {}
+    local spec = DEFENSIVE_SPEC[cls] and DEFENSIVE_SPEC[cls][CDM.spec or 0]
+    for _, id in ipairs(spec or DEFENSIVE_IDS[cls] or {}) do out[#out + 1] = id end
+    if not spec then
+        for _, id in ipairs(DEFENSIVE_ANY) do out[#out + 1] = id end
+    end
+    return out
+end
+
+-- the player frame to hang the row from (nil: no HUI player frame, keep
+-- the defensives in the normal rows)
+local function DefensiveAnchor()
+    local pl = A.units and A.units.Player
+    if not pl or not A.db.cdm.defensivesOnPlayer then return nil end
+    -- the pet frame sits under the player frame by default: go under it
+    local pet = A.units.Pet
+    if pet and pet:IsShown() and not A.db.positions.Pet and not (A.db.hiddenFrames and A.db.hiddenFrames.Pet) then
+        return pet
+    end
+    return pl
+end
+
+-- the layout without the defensives, and the defensive row
+local function SplitDefensives(L)
+    local ids, names = {}, {}
+    for _, id in ipairs(DefensiveIds()) do
+        ids[id] = true
+        local n = GetSpellInfo(id)
+        if n then names[n] = id end
+    end
+    local out, found = { {}, {} }, {}
+    for r = 1, 2 do
+        for _, e in ipairs(L[r] or {}) do
+            local id = e.t ~= "item" and (ids[e.id] and e.id or (e.n and names[e.n]))
+            if id then
+                found[id] = found[id] or e
+            else
+                tinsert(out[r], e)
+            end
+        end
+    end
+    local D = {}
+    for _, id in ipairs(DefensiveIds()) do
+        if KnownName(id) then
+            local e = found[id]
+            if not e then
+                e = defEntries[id] or { t = "spell", id = id, n = GetSpellInfo(id) }
+                defEntries[id] = e
+            end
+            tinsert(D, e)
+        end
+    end
+    return out, D
+end
 
 local function PX() return A:PX(holder) end
 
@@ -356,7 +449,9 @@ local function CreateIcon()
     b.atrCustomBg = true
     b:SetBackdropColor(0, 0, 0, 1)
     b.icon = b:CreateTexture(nil, "ARTWORK")
-    b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    -- the picture zoomed in 10% inside the same-size icon: the usual 0.08 crop
+    -- shows 0.84 of the texture, 0.84 / 1.1 = 0.7636 of it is shown here
+    b.icon:SetTexCoord(0.1182, 0.8818, 0.1182, 0.8818)
     b.cd = CreateFrame("Cooldown", nil, b, "CooldownFrameTemplate")
     b.cd:SetAllPoints(b.icon)
     b.cd:Hide()
@@ -484,7 +579,7 @@ local function SwingKinds()
     if melee then
         tinsert(k, "mh")
         local _, oh = UnitAttackSpeed("player")
-        if oh and oh > 0 then tinsert(k, "oh") end
+        if oh and oh > 0 and A.db.cdm.swingOffhand ~= false then tinsert(k, "oh") end
     end
     if myClass == "HUNTER" then
         tinsert(k, "rg")
@@ -520,25 +615,83 @@ end
 -- a next-swing ability went off (from the log, or seen leaving the queue):
 -- the main hand swing restarts, and its own cooldown starts. Both ways can
 -- report the same hit: the second one within a moment is ignored.
+CDM.nextFiredAt = {}
 local function NextSwingFired(name)
     local now = GetTime()
-    local last = CDM.ownCDStart[name]
+    -- (Cleave logs one hit per target: all of them are the same swing)
+    local last = CDM.nextFiredAt[name]
     if last and now - last < 0.5 then return end
+    CDM.nextFiredAt[name] = now
     if ownCD[name] then CDM.ownCDStart[name] = now end
     StartSwing("mh", (UnitAttackSpeed("player")))
 end
 
-local function MeleeSwing()
+-- sound feedback: played straight from the combat log event of the swing
+-- (never from a predicted one), so it's heard the moment the hit lands
+local SWING_SOUND = "Interface\\AddOns\\HUI\\media\\swing.wav"
+-- At most once per main hand swing: Cleave logs a hit per target, and
+-- several sounds at once played louder than Heroic Strike's single one.
+local lastSwingSound = 0
+local function SwingSound()
+    if not A.db.cdm.swingSound then return end
+    local now = GetTime()
+    if now - lastSwingSound < 0.3 then return end
+    lastSwingSound = now
+    PlaySoundFile(SWING_SOUND, "Master")
+end
+
+-- how far a hand's swing is from being due right now (0 = exactly due);
+-- a hand with no timer yet counts as due
+local function DueDistance(key, now)
+    local s = SW[key]
+    if not s.start then return 0 end
+    local d = now - (s.start + s.dur)
+    return d < 0 and -d or d
+end
+
+-- typical hit size per hand (no crits / glancing), learned from swings
+-- whose hand was certain: tells the hands apart by damage when both were due
+local hitAvg = { mh = { n = 0, v = 0 }, oh = { n = 0, v = 0 } }
+local function LearnHit(key, amt)
+    local h = hitAvg[key]
+    h.n = h.n + 1
+    local k = h.n < 20 and h.n or 20
+    h.v = h.v + (amt - h.v) / k
+end
+CDM.hitAvg = hitAvg
+
+-- isOffHand: the log's own flag where the server sends one (nil when not);
+-- amt: the hit's damage before armor-free extras (nil for misses / crits)
+local function MeleeSwing(isOffHand, amt)
     local mh, oh = UnitAttackSpeed("player")
     if oh and oh > 0 then
-        -- 3.3.5's combat log doesn't say which hand: the one due soonest swung
         local now = GetTime()
-        if Until("oh", now) < Until("mh", now) then
+        local mhLeft, ohLeft = Until("mh", now), Until("oh", now)
+        local isOH, sure
+        if isOffHand ~= nil then
+            isOH, sure = isOffHand and true or false, true
+        elseif mhLeft > 0.25 and ohLeft <= 0.25 then
+            isOH, sure = true, true    -- the main hand is still mid-swing
+        elseif ohLeft > 0.25 and mhLeft <= 0.25 then
+            isOH, sure = false, true   -- the off hand is still mid-swing
+        else
+            -- both were due: the off hand hits for clearly less (about half)
+            local a, b = hitAvg.mh, hitAvg.oh
+            if amt and a.n >= 3 and b.n >= 3 and a.v > b.v * 1.25 then
+                local mid = (a.v + b.v) / 2
+                isOH = amt < mid
+            else
+                isOH = DueDistance("oh", now) < DueDistance("mh", now)
+            end
+        end
+        if sure and amt then LearnHit(isOH and "oh" or "mh", amt) end
+        if isOH then
             StartSwing("oh", oh)
-            return
+            return   -- (no sound: the cue is for the main hand only)
         end
     end
     StartSwing("mh", mh)
+    SwingSound()
 end
 
 -- Some servers leave melee swings out of the combat log now and then (seen
@@ -624,15 +777,29 @@ swingEv:SetScript("OnEvent", A:PerfWrap("Cooldown manager: combat log / swings",
         elseif ev == "SPELL_AURA_REMOVED" and select(9, ...) == 12654 then
             CDM.igniteTick[select(6, ...)] = nil
         end
-        if ev == "SWING_DAMAGE" or ev == "SWING_MISSED" then
+        if ev == "SWING_DAMAGE" then
             CDM.swingSeen = (CDM.swingSeen or 0) + 1
-            MeleeSwing()
+            -- 9 amount .. 13 blocked, 14 absorbed, 15 critical, 16 glancing,
+            -- 17 crushing, 18 isOffHand (only where the server sends it)
+            local amount, _, _, resisted, blocked, absorbed, crit, glancing, _, isOff = select(9, ...)
+            local amt
+            if amount and not crit and not glancing then
+                amt = amount + (resisted or 0) + (blocked or 0) + (absorbed or 0)
+            end
+            if isOff == 1 then isOff = true elseif type(isOff) ~= "boolean" then isOff = nil end
+            MeleeSwing(isOff, amt)
+        elseif ev == "SWING_MISSED" then
+            CDM.swingSeen = (CDM.swingSeen or 0) + 1
+            local isOff = select(10, ...)   -- missType, isOffHand (where sent)
+            if type(isOff) ~= "boolean" then isOff = nil end
+            MeleeSwing(isOff)
         elseif ev == "SPELL_DAMAGE" or ev == "SPELL_MISSED" then
             local id, name = select(9, ...)
             if id == 6603 then   -- auto attack logged as a spell (some servers)
                 CDM.swingSeen = (CDM.swingSeen or 0) + 1
                 MeleeSwing()
             elseif name and nextMelee[name] then
+                SwingSound()   -- Heroic Strike & co. are the main hand swing
                 NextSwingFired(name)
             end
         end
@@ -650,8 +817,19 @@ swingEv:SetScript("OnEvent", A:PerfWrap("Cooldown manager: combat log / swings",
         elseif name == OVERPOWER then
             CDM.opUntil = nil   -- used up
         elseif name == SLAM then
-            StartSwing("mh", (UnitAttackSpeed("player")))   -- Slam restarts the swing
+            -- a cast Slam restarts the swing; an instant one (Bloodsurge's
+            -- "Slam!") doesn't touch it. Only a cast fires UNIT_SPELLCAST_START.
+            if CDM.slamCastAt and GetTime() - CDM.slamCastAt < 3 then
+                StartSwing("mh", (UnitAttackSpeed("player")))
+            end
+            CDM.slamCastAt = nil
         end
+    elseif event == "UNIT_SPELLCAST_START" then
+        local unit, name = ...
+        if unit == "player" and name and name == SLAM then CDM.slamCastAt = GetTime() end
+    elseif event == "UNIT_SPELLCAST_FAILED" or event == "UNIT_SPELLCAST_INTERRUPTED" then
+        local unit, name = ...
+        if unit == "player" and name == SLAM then CDM.slamCastAt = nil end
     elseif event == "UNIT_ATTACK_SPEED" then
         if (...) ~= "player" then return end
         local mh, oh = UnitAttackSpeed("player")
@@ -803,7 +981,8 @@ function CDM:Layout()
             for _, b in ipairs(rows[r]) do A:SetTemplate(b); b:SetBackdropColor(0, 0, 0, 1) end
             A:SetTemplate(plus[r]); plus[r]:SetBackdropColor(1, 1, 1, 0.06); plus[r]:SetBackdropBorderColor(0.4, 0.7, 1, 0.9)
         end
-        for r = 1, 2 do for _, b in ipairs(rows[r]) do b.fs, b.cs = nil, nil end end
+        for _, b in ipairs(rows[3]) do A:SetTemplate(b); b:SetBackdropColor(0, 0, 0, 1) end
+        for r = 1, 3 do for _, b in ipairs(rows[r]) do b.fs, b.cs = nil, nil end end
     end
     holder.atrPX = px
     -- spacing 0: neighbours overlap by one pixel, so touching borders share a
@@ -812,6 +991,10 @@ function CDM:Layout()
     local g = sp == 0 and -px or sp * px
     local S1, S2 = A:Snap(holder, db.size), A:Snap(holder, db.smallSize)
     local L = self:GetLayout() or { {}, {} }
+    local D = {}
+    local defAnchor = (not self.previewing) and DefensiveAnchor() or nil
+    if defAnchor then L, D = SplitDefensives(L) else L = { L[1], L[2] } end
+    L[3] = D
     local n1, n2 = #L[1], #L[2]
     local editing = self.editing
 
@@ -846,11 +1029,11 @@ function CDM:Layout()
     -- slide) instead of swapping pictures between fixed slots
     do
         local all, byEntry, used = {}, {}, {}
-        for r = 1, 2 do for _, b in ipairs(rows[r]) do tinsert(all, b) end end
+        for r = 1, 3 do for _, b in ipairs(rows[r]) do tinsert(all, b) end end
         for _, b in ipairs(spare) do tinsert(all, b) end
         for _, b in ipairs(all) do if b.entry then byEntry[b.entry] = b end end
-        local new = { {}, {} }
-        for r = 1, 2 do
+        local new = { {}, {}, {} }
+        for r = 1, 3 do
             for i, e in ipairs(L[r]) do
                 local b = byEntry[e]
                 if b and not used[b] then used[b] = true; new[r][i] = b end
@@ -858,7 +1041,7 @@ function CDM:Layout()
         end
         local free = {}
         for _, b in ipairs(all) do if not used[b] then tinsert(free, b) end end
-        for r = 1, 2 do
+        for r = 1, 3 do
             for i = 1, #L[r] do
                 if not new[r][i] then
                     local b = tremove(free, 1)
@@ -874,11 +1057,12 @@ function CDM:Layout()
             b:Hide()
             tinsert(spare, b)
         end
-        for r = 1, 2 do
+        for r = 1, 3 do
             wipe(rows[r])
             for i, b in ipairs(new[r]) do rows[r][i] = b end
         end
     end
+    self:PlaceDefensives(defAnchor, D, g)
 
     local function placeRow(r, list, S, n, w, top)
         local x0 = A:Snap(holder, (W - (n > 0 and w or S)) / 2)
@@ -974,16 +1158,22 @@ function CDM:Layout()
                 local right = (k < n) and (edges[k] - px) or (W - px)
                 seg.w = max(px, right - edges[k - 1])
                 seg.fill:ClearAllPoints()
-                if vertical then
+                if vertical and db.runesHorizontal then
+                    -- fills from the left to the right (RuneUpdate sets the width)
+                    seg.fill:SetPoint("TOPLEFT", bar, "TOPLEFT", edges[k - 1], -px)
+                    seg.fill:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", edges[k - 1], px)
+                    seg.uH, seg.cur = nil, nil   -- RuneUpdate sets it again
+                elseif vertical then
                     -- fills from the bottom up (RuneUpdate sets the height)
                     seg.fill:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", edges[k - 1], px)
                     seg.fill:SetHeight(bar.innerH)
-                    seg.uH = nil   -- RuneUpdate sets it again
+                    seg.uH, seg.cur = nil, nil   -- RuneUpdate sets it again
                 else
                     seg.fill:SetPoint("TOPLEFT", bar, "TOPLEFT", edges[k - 1], -px)
                     seg.fill:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", edges[k - 1], px)
                 end
                 seg.fill:SetWidth(seg.w)
+                bar.horizontal = vertical and db.runesHorizontal and true or false
                 if seg.text then
                     seg.text:ClearAllPoints()
                     seg.text:SetPoint("CENTER", bar, "BOTTOMLEFT", edges[k - 1] + seg.w / 2, bh / 2)
@@ -1048,6 +1238,54 @@ end
 
 -- icons sliding to their new places after a change (reorder, add, remove,
 -- size, spacing): eased, about 0.2 seconds, ending on whole pixels
+-- the defensive row: 1px under the player frame (or the pet frame hanging
+-- under it), from its left edge, growing right; the bottom row's icon size
+function CDM:PlaceDefensives(anchor, list, g)
+    if not defBox then
+        defBox = CreateFrame("Frame", nil, holder)
+        defBox:SetWidth(1); defBox:SetHeight(1)
+    end
+    local icons = rows[3]
+    if not anchor or #list == 0 then
+        for _, b in ipairs(icons) do b:Hide() end
+        defBox:Hide()
+        return
+    end
+    local db = A.db.cdm
+    local px = PX()
+    g = px   -- the defensives always sit 1px apart, whatever the module's spacing
+    local S = A:Snap(holder, db.smallSize or 30)
+    local fs = max(8, floor(S * 0.4 + 0.5))
+    local cs = max(8, floor(S * 0.3 + 0.5))
+    -- the anchor can have its own scale: offsets are in the row's units
+    local down = (anchor:GetHeight() * anchor:GetEffectiveScale()) / defBox:GetEffectiveScale()
+    defBox:ClearAllPoints()
+    defBox:SetPoint("TOPLEFT", anchor, "TOPLEFT", 0, -A:Snap(holder, down + px))
+    defBox:SetHeight(S)
+    defBox:SetWidth(#list * S + (#list - 1) * g)
+    defBox:Show()
+    for i, b in ipairs(icons) do
+        b.row, b.index = 3, i
+        b:SetWidth(S); b:SetHeight(S)
+        b.ax, b.ay, b.tx, b.ty = nil, nil, nil, nil
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", defBox, "TOPLEFT", (i - 1) * (S + g), 0)
+        b.icon:ClearAllPoints()
+        b.icon:SetPoint("TOPLEFT", px, -px)
+        b.icon:SetPoint("BOTTOMRIGHT", -px, px)
+        local e = b.ring.edges
+        e[1]:ClearAllPoints(); e[1]:SetPoint("TOPLEFT", px, -px); e[1]:SetPoint("TOPRIGHT", -px, -px); e[1]:SetHeight(px)
+        e[2]:ClearAllPoints(); e[2]:SetPoint("BOTTOMLEFT", px, px); e[2]:SetPoint("BOTTOMRIGHT", -px, px); e[2]:SetHeight(px)
+        e[3]:ClearAllPoints(); e[3]:SetPoint("TOPLEFT", px, -2 * px); e[3]:SetPoint("BOTTOMLEFT", px, 2 * px); e[3]:SetWidth(px)
+        e[4]:ClearAllPoints(); e[4]:SetPoint("TOPRIGHT", -px, -2 * px); e[4]:SetPoint("BOTTOMRIGHT", -px, 2 * px); e[4]:SetWidth(px)
+        if b.fs ~= fs then b.fs = fs; SetFont(b.text, fs) end
+        if b.cs ~= cs then b.cs = cs; b.countFs = nil end
+        CDM:SetEntry(b, list[i])
+        b:EnableMouse(false)
+        b:Show()
+    end
+end
+
 function CDM:Animate(el)
     if not self.animating then return end
     local k = min(1, el * 14)
@@ -1078,21 +1316,60 @@ function CDM:TopFrame()
 end
 
 -- centred between the player and target frames, top edge level with theirs
+-- centred between where the player and target frames normally sit (their
+-- saved / default spots), top edge level with theirs. Those frames then sit
+-- 1px from its sides (see CDMSides in Raid.lua), so it never hangs on them.
 function CDM:PlaceAuto()
     local pl, tg = A.units and A.units.Player, A.units and A.units.Target
     local hs = holder:GetEffectiveScale()
-    if pl and tg and pl:GetRight() and tg:GetLeft() then
-        local plR = pl:GetRight() * pl:GetEffectiveScale() / hs
-        local tgL = tg:GetLeft() * tg:GetEffectiveScale() / hs
-        local gap = tgL - plR
-        if gap > holder:GetWidth() then
-            holder:ClearAllPoints()
-            holder:SetPoint("TOPLEFT", pl, "TOPRIGHT", A:Snap(holder, (gap - holder:GetWidth()) / 2), 0)
+    if pl and tg and A.NormalRect then
+        local pr, _, pt = A.NormalRect("Player", pl)
+        local _, _, _, tl = A.NormalRect("Target", tg)
+        if pr and pt and tl and tl > pr then
+            local x = ((pr + tl) / 2 - holder:GetWidth() * hs / 2) / hs
+            A:AlignPoint(holder, "TOPLEFT", UIParent, "BOTTOMLEFT", A:Snap(holder, x), A:Snap(holder, pt / hs))
             return
         end
     end
     local p = A.defaultPositions.CDM
     A:AlignPoint(holder, p[1], UIParent, p[2], A:Snap(holder, p[3]), A:Snap(holder, p[4]))
+end
+
+-- where the module is (screen coordinates), kept from the last time it was
+-- placed in game (so the settings preview, which borrows it, moves nothing)
+function CDM:SidesActive()
+    local db = A.db.cdm
+    if not (holder and db.enabled and self.fitRect and self.spec ~= nil) then return false end
+    local role = A.MyRole and A:MyRole()
+    return role ~= nil and role ~= "HEALER"
+end
+function CDM:SidesRect() return self:SidesActive() and self.fitRect or nil end
+function CDM:UpdateFitRect()
+    if self.previewing or not holder then return end
+    local l, r, t = holder:GetLeft(), holder:GetRight(), holder:GetTop()
+    if not (l and r and t) then return end
+    local hs = holder:GetEffectiveScale()
+    local old = self.fitRect
+    self.fitRect = { l = l * hs, r = r * hs, t = t * hs }
+    return not old or math.abs(old.l - l * hs) > 0.01 or math.abs(old.r - r * hs) > 0.01 or math.abs(old.t - t * hs) > 0.01
+end
+
+-- player / target frames back next to the module (out of combat: they are
+-- secure frames; in combat it waits until it ends)
+function A:FitUnitsToCDM()
+    if self.fittingUnits then return end
+    if InCombatLockdown() then self.cdmFitDirty = true return end
+    self.cdmFitDirty = nil
+    self.fittingUnits = true
+    for _, k in ipairs({ "Player", "Target" }) do
+        local f = self.units and self.units[k]
+        if f then
+            self:ApplyPosition(k, f)
+            local m = self.movers and self.movers[k]
+            if m and m:IsShown() and self.PlaceMoverPublic then self:PlaceMoverPublic(m) end
+        end
+    end
+    self.fittingUnits = false
 end
 
 -- the module's top-left corner on a whole screen pixel. Anchored to the
@@ -1118,6 +1395,8 @@ function CDM:Place()
     if not holder then return end
     A:ApplyPosition("CDM", holder)
     self:SnapToPixels()
+    self:UpdateFitRect()
+    A:FitUnitsToCDM()
     local m = A.movers and A.movers.CDM
     if m and m:IsShown() and A.PlaceMoverPublic then A:PlaceMoverPublic(m) end
     self:RefreshCastbar()
@@ -1138,12 +1417,22 @@ function A:CDMPlaceCastbar(f)
     f:ClearAllPoints()
     f:SetPoint("BOTTOMLEFT", top, "TOPLEFT", 0, gap)
     f:SetPoint("BOTTOMRIGHT", top, "TOPRIGHT", 0, gap)
+    f.huiOnCDM = true
     return true
 end
 
 function CDM:RefreshCastbar()
     local cb = A.playerCastbar
-    if not cb or A.raidPosKey == "RaidHealer" then return end
+    if not cb then return end
+    if A.raidPosKey == "RaidHealer" then self.castbarWait = nil return end
+    -- the module just hid (mounting, vehicle) with the cast bar still showing or
+    -- fading on it: leave the bar as it is, it moves once hidden (Castbar.lua)
+    if cb.huiOnCDM and cb:IsShown() and not self.previewing and not self:CastbarActive() then
+        self.castbarWait = true
+        return
+    end
+    self.castbarWait = nil
+    cb.huiOnCDM = nil
     if A.FitCastbarOverride then
         A.layoutOverride = A.FitCastbarOverride()
     end
@@ -1239,10 +1528,26 @@ function CDM:SetEntry(b, e)
         if e.id then name, _, icon = GetSpellInfo(e.id) end
         name = name or e.n
         if not icon and name then icon = GetSpellTexture(name) end
+        -- a picture of its own (another spell's): Frost Fever on Icy Touch
+        if e.iconId then
+            local _, _, alt = GetSpellInfo(e.iconId)
+            if alt then icon = alt end
+        end
         b.spellName = name
         b.baseTex = icon or "Interface\\Icons\\INV_Misc_QuestionMark"
-        b.icon:SetTexture(b.baseTex)
-        b.shownTex = b.baseTex
+        -- the presence icon: the presence you're in now, not the saved spell's
+        -- picture (a layout redraw - every presence change - flashed that one
+        -- until the next update)
+        local tex = b.baseTex
+        if e.presence then
+            for i = 1, (GetNumShapeshiftForms and GetNumShapeshiftForms() or 0) do
+                local t, _, active = GetShapeshiftFormInfo(i)
+                if active and t then tex = t end
+            end
+            if tex == b.baseTex and b.presenceTex then tex = b.presenceTex end
+        end
+        b.icon:SetTexture(tex)
+        b.shownTex = tex
         b.uDesat, b.uR = nil, nil   -- a new picture: send grey / tint again
         b.autoAura = name and (auraByName[name] or name)
     end
@@ -1461,7 +1766,11 @@ local function RuneWait(name, now)
     for k = 1, 4 do wipe(byKind[k]) end
     for slot = 1, 6 do
         local st, d, ready = GetRuneCooldown(slot)
-        local at = (ready or not st or not d or d <= 0) and now or (st + d)
+        local at = now
+        if not ready and st and d and d > 0 then
+            -- just spent, the game still showing the cycle before: a full one
+            at = (st + d > now) and (st + d) or (now + d)
+        end
         local t = GetRuneType and GetRuneType(slot)
         local kind = (t == 4) and 4 or RUNE_SLOT_KIND[slot]
         tinsert(byKind[kind], at)
@@ -1585,9 +1894,12 @@ local function UpdateIcon(b, now)
         local tex
         for i = 1, (GetNumShapeshiftForms and GetNumShapeshiftForms() or 0) do
             local t, _, active = GetShapeshiftFormInfo(i)
-            if active then tex = t end
+            if active and t then tex = t end
         end
-        tex = tex or b.baseTex
+        -- mid-switch the game briefly reports no presence: keep the last one
+        -- (falling back to the saved spell's picture flashed another presence)
+        if tex then b.presenceTex = tex end
+        tex = tex or b.presenceTex or b.baseTex
         if tex and b.shownTex ~= tex then b.shownTex = tex; b.icon:SetTexture(tex); b.uDesat, b.uR = nil, nil end
     elseif e.tracker then
         -- a debuff to watch, not a spell to press (Ignite): no cooldown
@@ -1867,16 +2179,41 @@ local function RuneUpdate(now)
         if GetRuneCooldown then start, dur, ready = GetRuneCooldown(slot) end
         local kind = (GetRuneType and GetRuneType(slot)) or (slot <= 2 and 1 or slot <= 4 and 2 or 3)
         local c = RUNE_COLOR[kind] or RUNE_COLOR[1]
+        -- the game's "ready" flag decides full / not full; the times only
+        -- say how far a recharging rune has come. Right after a rune is spent
+        -- 3.3.5 can report it not ready with no (0) or last cycle's times:
+        -- that rune is empty, not full, until the new times arrive.
         local frac = 1
-        if not ready and start and dur and dur > 0 then
-            frac = (now - start) / dur
-            if frac < 0 then frac = 0 elseif frac > 1 then frac = 1 end
+        local timed = start and dur and start > 0 and dur > 0
+        local notReady = ready == false or (ready == nil and timed and now < start + dur) or false
+        if notReady then
+            -- the moment it went down (spent): times that ended before then
+            -- are the cycle before - the game sends the new ones a moment
+            -- later, so it's empty until they come. (Rune grace starts the new
+            -- cycle up to 2.5s in the past: those still end after this.)
+            if not seg.downAt then seg.downAt = now end
+            if timed and start + dur > seg.downAt then
+                frac = (now - start) / dur
+                if frac < 0 then frac = 0 elseif frac > 0.999 then frac = 0.999 end
+            else
+                frac = 0
+            end
+        else
+            seg.downAt = nil
         end
         if CDM.previewing and not GetRuneCooldown then frac = 1 end
-        -- fills from the bottom up as the rune comes back, the seconds left on it
-        local target = (runes.innerH or 0) * frac
+        -- a rune that changed (spent, refreshed by Blood Tap / Empower Rune
+        -- Weapon, turned into a death rune) jumps there instead of easing
+        local was = seg.lastFrac
+        seg.lastFrac = frac
+        local jump = runes.snapAll or (was and (frac < was - 0.05 or (frac == 1 and was < 0.9)))
+        if seg.lastKind ~= kind then seg.lastKind = kind; jump = true end
+        -- fills from the bottom up (or left to right) as the rune comes back,
+        -- the seconds left on it
+        local horiz = runes.horizontal
+        local target = (horiz and (seg.w or 0) or (runes.innerH or 0)) * frac
         local cur = seg.cur or target
-        cur = cur + (target - cur) * ease
+        if jump then cur = target else cur = cur + (target - cur) * ease end
         if abs(target - cur) < px * 0.25 then cur = target end
         seg.cur = cur
         -- colour: eases too (a rune turning into a death rune fades to purple)
@@ -1885,7 +2222,7 @@ local function RuneUpdate(now)
         for j = 1, 3 do
             local d = c[j] - cc[j]
             if d ~= 0 then
-                if abs(d) < 0.002 then cc[j] = c[j] else cc[j] = cc[j] + d * ease end
+                if abs(d) < 0.002 or seg.uShown ~= true then cc[j] = c[j] else cc[j] = cc[j] + d * ease end
                 moved = true
             end
         end
@@ -1894,17 +2231,22 @@ local function RuneUpdate(now)
             if seg.uShown ~= false then seg.uShown = false; seg.fill:Hide() end
         else
             if moved or seg.uShown ~= true then seg.fill:SetVertexColor(cc[1], cc[2], cc[3], 1) end
-            if seg.uH ~= cur then seg.uH = cur; seg.fill:SetHeight(cur) end
+            if seg.uH ~= cur then
+                seg.uH = cur
+                if horiz then seg.fill:SetWidth(cur) else seg.fill:SetHeight(cur) end
+            end
             if seg.uShown ~= true then seg.uShown = true; seg.fill:Show() end
         end
         if seg.text then
-            local sec = (frac < 1 and start and dur) and ceil(start + dur - now) or false
+            local sec = (frac < 1 and timed) and ceil(start + dur - now) or false
+            if sec and sec < 1 then sec = false end
             if seg.uSec ~= sec then
                 seg.uSec = sec
                 seg.text:SetText(sec and format("%d", sec) or "")
             end
         end
     end
+    runes.snapAll = nil
 end
 
 -- combo points: yellow at 1, turning red by 5
@@ -2009,7 +2351,7 @@ function CDM:UpdateAll()
     end
     PowerUpdate()
     ComboUpdate()
-    for r = 1, 2 do
+    for r = 1, 3 do
         for _, b in ipairs(rows[r]) do
             if b:IsShown() then UpdateIcon(b, now) end
         end
@@ -3487,6 +3829,27 @@ function A:BuildCDM()
             end
         end
     end
+    -- death knights (once): Icy Touch / Plague Strike only watch your disease
+    -- on the target (its time; grey when it's not up - no cooldown, runes or
+    -- range); Ghoul Frenzy grey while your ghoul doesn't have it
+    if myClass == "DEATHKNIGHT" and mineD and not mineD.dk2 then
+        mineD.dk2 = true
+        for _, L in pairs(mineD) do
+            if type(L) == "table" and L[1] then
+                for r = 1, 2 do
+                    for _, e in ipairs(L[r] or {}) do
+                        if e.id == 45477 or e.id == 45462 or e.id == 63560 then
+                            if e.id ~= 63560 then e.tracker = true end
+                            e.rules = e.rules or {}
+                            local has
+                            for _, ru in ipairs(e.rules) do if ru.c == "aura_missing" and ru.a == "desat" then has = true end end
+                            if not has then tinsert(e.rules, { c = "aura_missing", a = "desat" }) end
+                        end
+                    end
+                end
+            end
+        end
+    end
     -- hunters: Raptor Strike on the top row instead of Steady Shot (once)
     local mineH = self.db.cdm.layouts[CharKey()]
     if myClass == "HUNTER" and mineH and not mineH.v8 then
@@ -3703,15 +4066,23 @@ function A:BuildCDM()
         else
             CDM:PlaceAuto()
         end
+        -- moved: the player / target frames follow it
+        if not A.fittingUnits and CDM:UpdateFitRect() then A:FitUnitsToCDM() end
     end)
 
-    -- follow the player / target frames when they move
+    -- player / target moved (unlock mode, layout changes): the module
+    -- re-centres on their spots, and they go back to its sides
     hooksecurefunc(A, "ApplyPosition", function(_, key)
-        if CDM.previewing then return end
+        if CDM.previewing or A.fittingUnits then return end
         if key == "Player" or key == "Target" then
             A:ApplyPosition("CDM", holder)
             CDM:RefreshCastbar()
         end
+    end)
+    local fitEv = CreateFrame("Frame")
+    fitEv:RegisterEvent("PLAYER_REGEN_ENABLED")
+    fitEv:SetScript("OnEvent", function()
+        if A.cdmFitDirty then CDM:UpdateFitRect(); A:FitUnitsToCDM() end
     end)
 
     local ev = CreateFrame("Frame")
@@ -3719,12 +4090,18 @@ function A:BuildCDM()
         "SPELL_UPDATE_COOLDOWN", "SPELL_UPDATE_USABLE", "ACTIONBAR_UPDATE_COOLDOWN", "BAG_UPDATE_COOLDOWN",
         "UNIT_AURA", "PLAYER_TARGET_CHANGED", "UNIT_MANA", "UNIT_RAGE", "UNIT_ENERGY", "UNIT_RUNIC_POWER",
         "UNIT_FOCUS", "UNIT_DISPLAYPOWER", "UNIT_MAXMANA", "UNIT_MAXRAGE", "UNIT_MAXENERGY", "UNIT_MAXRUNIC_POWER",
-        "UNIT_HEALTH", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "RUNE_POWER_UPDATE", "BAG_UPDATE",
+        "UNIT_HEALTH", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "RUNE_POWER_UPDATE", "RUNE_TYPE_UPDATE", "BAG_UPDATE",
         "SPELLS_CHANGED", "PLAYER_ENTERING_WORLD", "PLAYER_TALENT_UPDATE", "ACTIVE_TALENT_GROUP_CHANGED",
         "CHARACTER_POINTS_CHANGED", "UNIT_ENTERED_VEHICLE", "UNIT_EXITED_VEHICLE", "PLAYER_LEVEL_UP",
         "COMPANION_UPDATE", "ACTIONBAR_SLOT_CHANGED", "UNIT_COMBO_POINTS", "UPDATE_SHAPESHIFT_FORM",
     }) do pcall(ev.RegisterEvent, ev, e) end
     ev:SetScript("OnEvent", A:PerfWrap("Cooldown manager: events", function(_, event, unit)
+        if event == "RUNE_POWER_UPDATE" or event == "RUNE_TYPE_UPDATE" then
+            -- the rune bar right away (not on the next frame's easing)
+            if runes then runes.snapAll = true; RuneUpdate(GetTime()) end
+            dirty = true
+            return
+        end
         if (event == "UNIT_AURA" or event == "UNIT_HEALTH") and unit ~= "player" and unit ~= "target" and unit ~= "pet" then return end
         -- power events of other units (party / raid / target mana ...) change nothing here
         if unit and unit ~= "player" and unit ~= "target" and unit ~= "pet" and unit ~= "vehicle"
@@ -3751,13 +4128,15 @@ function A:BuildCDM()
         elseif event == "SPELLS_CHANGED" then
             queueDirty = true
             CDM.meleeRangeName = nil
-            for r = 1, 2 do for _, b in ipairs(rows[r]) do if b.entry then CDM:SetEntry(b, b.entry) end end end
+            for r = 1, 3 do for _, b in ipairs(rows[r]) do if b.entry then CDM:SetEntry(b, b.entry) end end end
+            CDM:Layout()   -- a new / lost defensive
             if CDM.picker and CDM.picker:IsVisible() then CDM.spellList = SpellList(); CDM:RefreshPicker() end
         end
         dirty = true
     end))
 
     for _, e in ipairs({ "COMBAT_LOG_EVENT_UNFILTERED", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_ATTACK_SPEED",
+        "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED",
         "UNIT_RANGEDDAMAGE", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "UNIT_INVENTORY_CHANGED",
         "PLAYER_ENTER_COMBAT", "PLAYER_LEAVE_COMBAT" }) do
         pcall(swingEv.RegisterEvent, swingEv, e)
@@ -3787,6 +4166,312 @@ function A:BuildCDM()
         CDM:UpdateVisibility()
     end)
 
+    -- the defensive row goes under the pet frame while it shows under the player
+    local pet = A.units and A.units.Pet
+    if pet then
+        pet:HookScript("OnShow", function() CDM:Layout() end)
+        pet:HookScript("OnHide", function() CDM:Layout() end)
+    end
+
     CDM:UpdateVisibility()
     CDM:Layout()
 end
+
+------------------------------------------------------------------------
+-- Proc overlays: the big art around the screen centre while a proc is up
+-- (Cataclysm style spell alerts, textures from the Cheese addon in
+-- media\overlays). Fades in, pulses, fades out when the buff goes. Works
+-- in every spec (healer procs too), independent of the icon rows.
+-- Settings: db.cdm.procOverlays (on / off), db.cdm.procOverlayScale.
+------------------------------------------------------------------------
+-- its own function: the file is at the 200 locals limit of its main chunk
+;(function()
+    local PATH = "Interface\\AddOns\\HUI\\media\\overlays\\"
+    local LONG, SHORT = 256 * 0.8, 128 * 0.8
+    local OFF = (LONG + SHORT) / 2
+    -- where each piece sits around the centre: x, y, wide?, tall?
+    local SPOTS = {
+        CENTER   = { 0, 0, LONG, LONG },
+        LEFT     = { -OFF, 0, SHORT, LONG },
+        RIGHT    = { OFF, 0, SHORT, LONG },
+        TOP      = { 0, OFF, LONG, SHORT },
+        BOTTOM   = { 0, -OFF, LONG, SHORT },
+        TOPLEFT  = { -OFF, OFF, SHORT, SHORT },
+        TOPRIGHT = { OFF, OFF, SHORT, SHORT },
+    }
+    local LR = { { "LEFT" }, { "RIGHT", true } }   -- left + right (mirrored)
+    local TOP = { { "TOP" } }
+    -- buff spell id -> texture, pieces, stacks needed, tint
+    local P = {}
+    local function add(ids, tex, spots, stacks, tint)
+        local o = { tex = PATH .. tex, spots = spots, stacks = stacks or 0, tint = tint or 1 }
+        for _, id in ipairs(ids) do P[id] = o end
+    end
+    -- warrior
+    add({ 52437 }, "Sudden_Death", LR)                          -- Sudden Death
+    add({ 46916 }, "Blood_Surge", LR)                           -- Bloodsurge (Slam!)
+    add({ 50227 }, "Sword_and_Board", LR)                       -- Sword and Board
+    -- paladin
+    add({ 59578, 53489 }, "Art_of_War", LR)                     -- The Art of War
+    add({ 53672, 54149 }, "Denounce", TOP)                      -- Infusion of Light
+    -- hunter
+    add({ 56453 }, "Lock_and_Load", TOP)                        -- Lock and Load
+    add({ 53220 }, "Master_Marksman", TOP)                      -- Improved Steady Shot
+    -- shaman
+    add({ 53817 }, "Maelstrom_Weapon", TOP, 5)                  -- Maelstrom Weapon x5
+    -- mage
+    add({ 48108 }, "Hot_Streak", LR)                            -- Hot Streak
+    add({ 57761 }, "Brain_Freeze", LR)                          -- Brain Freeze (Fireball!)
+    add({ 44544, 74396 }, "Frozen_Fingers", TOP)                -- Fingers of Frost
+    add({ 44401 }, "Arcane_Missiles", LR)                       -- Missile Barrage
+    add({ 64343 }, "Impact", TOP)                               -- Impact
+    -- death knight
+    add({ 59052 }, "Rime", TOP)                                 -- Rime (Freezing Fog)
+    add({ 51124 }, "Killing_Machine", LR)                       -- Killing Machine
+    -- druid
+    add({ 48517 }, "Eclipse_Sun", { { "TOPRIGHT" } }, 0, 0xF4 / 255)   -- Eclipse (Solar)
+    add({ 48518 }, "Eclipse_Moon", { { "TOPLEFT" } }, 0, 0xF4 / 255)   -- Eclipse (Lunar)
+    add({ 16870 }, "Natures_Grace", LR)                         -- Clearcasting (Omen of Clarity)
+    -- priest
+    add({ 33151 }, "Surge_of_Light", LR)                        -- Surge of Light
+    add({ 63731, 63735, 63734 }, "Serendipity", TOP, 3)         -- Serendipity x3
+    -- warlock
+    add({ 17941 }, "Nightfall", LR)                             -- Shadow Trance (Nightfall)
+    add({ 47283 }, "Imp_Empowerment", LR)                       -- Empowered Imp
+    add({ 47383, 71162, 71165 }, "Molten_Core", LR)             -- Molten Core
+    add({ 34936 }, "Backlash", TOP)                             -- Backlash
+
+    -- Heating Up (mages with Hot Streak): 3.3.5 has no buff for it, so it is
+    -- worked out from the combat log: one crit from Fireball, Frostfire Bolt,
+    -- Scorch, Fire Blast or Living Bomb's blast lights it, a hit that doesn't
+    -- crit (or a miss) puts it out, and Hot Streak itself replaces it.
+    -- Shown as the Hot Streak art, dimmer.
+    -- half the size, half as far out: a small pair close to the character
+    local HEATING = { tex = PATH .. "Hot_Streak", spots = LR, stacks = 0, tint = 1, alpha = 0.35, size = 0.5, dist = 0.55, still = true }
+    local heating, hasHotStreak = false, false
+    local HEAT_SPELLS = {}
+    for _, id in ipairs({ 133, 44614, 2948, 2136, 44457 }) do
+        local n = GetSpellInfo(id)
+        if n then HEAT_SPELLS[n] = true end
+    end
+    local function KnowsHotStreak()
+        local want = GetSpellInfo(44448)
+        if not want then return false end
+        for tab = 1, GetNumTalentTabs() do
+            for i = 1, GetNumTalents(tab) do
+                local name, _, _, _, rank = GetTalentInfo(tab, i)
+                if name == want then return (rank or 0) > 0 end
+            end
+        end
+        return false
+    end
+
+    local FADE_IN, FADE_OUT, PULSE = 0.2, 0.1, 1.0
+    local holder = CreateFrame("Frame", "HUIProcOverlayFrame", UIParent)
+    holder:SetFrameStrata("BACKGROUND")
+    holder:SetSize(LONG, LONG)
+    holder:SetPoint("CENTER")
+    holder:Hide()
+
+    local pool, active = {}, {}   -- active[key] = piece; key = spell id .. spot
+    local up = {}                 -- buff id -> true while its art shows
+    local preview                 -- time the scale preview ends
+
+    local function Opts()
+        local d = A.db and A.db.cdm
+        return (not d or d.procOverlays ~= false), (d and tonumber(d.procOverlayScale)) or 1
+    end
+
+    local function Piece()
+        local f = tremove(pool)
+        if f then return f end
+        f = CreateFrame("Frame", nil, holder)
+        f.tex = f:CreateTexture(nil, "ARTWORK")
+        f.tex:SetAllPoints()
+        return f
+    end
+
+    local function Show(key, o, spot, flip)
+        local f = active[key]
+        if not f then
+            f = Piece()
+            active[key] = f
+            f.t = 0
+            f:SetAlpha(0)
+        end
+        f.out = nil
+        f.maxA = o.alpha or 1
+        f.still = o.still
+        local s = SPOTS[spot]
+        local k, d = o.size or 1, o.dist or 1
+        f.w, f.h = s[3] * k, s[4] * k
+        f:ClearAllPoints()
+        f:SetPoint("CENTER", holder, "CENTER", s[1] * d, s[2] * d)
+        f:SetSize(f.w, f.h)
+        f.tex:SetTexture(o.tex)
+        if flip then f.tex:SetTexCoord(1, 0, 0, 1) else f.tex:SetTexCoord(0, 1, 0, 1) end
+        f.tex:SetVertexColor(o.tint, o.tint, o.tint)
+        f:Show()
+        holder:Show()
+    end
+
+    local function ShowProc(id, o)
+        for _, sp in ipairs(o.spots) do Show(id .. sp[1], o, sp[1], sp[2]) end
+    end
+
+    local function HideProc(id, o)
+        for _, sp in ipairs(o.spots) do
+            local f = active[id .. sp[1]]
+            if f and not f.out then f.out = FADE_OUT end
+        end
+    end
+
+    holder:SetScript("OnUpdate", function(self, el)
+        local any = false
+        for key, f in pairs(active) do
+            f.t = f.t + el
+            if f.out then
+                f.out = f.out - el
+                if f.out <= 0 then
+                    f:Hide()
+                    active[key] = nil
+                    tinsert(pool, f)
+                else
+                    f:SetAlpha((f.maxA or 1) * f.out / FADE_OUT)
+                    any = true
+                end
+            else
+                any = true
+                if f.t < FADE_IN then
+                    f:SetAlpha((f.maxA or 1) * f.t / FADE_IN)
+                else
+                    f:SetAlpha(f.maxA or 1)
+                    -- grow to 108% and back, once a second (Heating Up stays still)
+                    if f.still then
+                        f:SetSize(f.w, f.h)
+                    else
+                        local k = 1 + 0.04 * (1 - math.cos((f.t - FADE_IN) / PULSE * 2 * math.pi))
+                        f:SetSize(f.w * k, f.h * k)
+                    end
+                end
+            end
+        end
+        if preview and GetTime() >= preview then CDM.EndProcPreview() end
+        if not any then self:Hide() end
+    end)
+
+    function CDM.EndProcPreview()
+        preview = nil
+        HideProc("preview", P[48108]); HideProc("preview", P[59052])
+        CDM.ScanProcOverlays()
+    end
+
+    function CDM.ScanProcOverlays()
+        local on, scale = Opts()
+        holder:SetScale(math.max(0.3, math.min(3, scale)))
+        if preview then return end
+        local seen = {}
+        if on then
+            local i = 1
+            while true do
+                local name, _, _, count, _, _, _, _, _, _, id = UnitAura("player", i, "HELPFUL")
+                if not name then break end
+                local o = id and P[id]
+                if o and (count or 0) >= o.stacks then seen[id] = o end
+                i = i + 1
+            end
+        end
+        for id, o in pairs(seen) do
+            if not up[id] then up[id] = true; ShowProc(id, o) end
+        end
+        for id in pairs(up) do
+            if not seen[id] then up[id] = nil; HideProc(id, P[id]) end
+        end
+        local hs = seen[48108] and true or false
+        if hs and not hasHotStreak then
+            -- Hot Streak starts a new chain; the crit that lit it may land after
+            heating = false
+            CDM.heatQuietUntil = GetTime() + 0.4
+        end
+        hasHotStreak = hs
+        CDM.UpdateHeatingUp()
+    end
+
+    local heatShown = false
+    function CDM.UpdateHeatingUp()
+        -- stays out of combat too; hidden (not lost) while mounted or in a
+        -- vehicle, like the cooldown manager
+        local d = A.db and A.db.cdm
+        local hidden = IsMounted() or (d and d.hideVehicle ~= false and UnitHasVehicleUI("player"))
+        local want = heating and not hasHotStreak and not preview and not hidden and (Opts())
+        if want and not heatShown then
+            heatShown = true; ShowProc("heating", HEATING)
+        elseif not want and heatShown then
+            heatShown = false; HideProc("heating", HEATING)
+        end
+    end
+
+    -- settings page: apply now; moving the scale shows a sample for 2s
+    function A:RefreshProcOverlays(showSample)
+        if showSample and (Opts()) then
+            for id, o in pairs(P) do if up[id] then up[id] = nil; HideProc(id, o) end end
+            preview = GetTime() + 2
+            if heatShown then heatShown = false; HideProc("heating", HEATING) end
+            local _, scale = Opts()
+            holder:SetScale(math.max(0.3, math.min(3, scale)))
+            ShowProc("preview", P[48108])                     -- Hot Streak, left + right
+            ShowProc("preview", P[59052])                     -- Rime, on top
+            return
+        end
+        if preview then return CDM.EndProcPreview() end
+        CDM.ScanProcOverlays()
+    end
+
+    local ev = CreateFrame("Frame")
+    ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+    ev:RegisterEvent("UNIT_AURA")
+    local isMage = select(2, UnitClass("player")) == "MAGE"
+    local myGUID
+    local heatOn = false
+    local function CheckTalent()
+        heatOn = isMage and KnowsHotStreak()
+        if heatOn then ev:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
+        else ev:UnregisterEvent("COMBAT_LOG_EVENT_UNFILTERED") end
+        if not heatOn and heating then heating = false; CDM.UpdateHeatingUp() end
+    end
+    if isMage then
+        ev:RegisterEvent("PLAYER_TALENT_UPDATE")
+        ev:RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED")
+        ev:RegisterEvent("UNIT_ENTERED_VEHICLE")
+        ev:RegisterEvent("UNIT_EXITED_VEHICLE")
+        -- the cooldown manager's own mount check: hide / show with it
+        hooksecurefunc(CDM, "UpdateVisibility", function() CDM.UpdateHeatingUp() end)
+    end
+    ev:SetScript("OnEvent", function(_, event, ...)
+        if event == "COMBAT_LOG_EVENT_UNFILTERED" then
+            local _, sub, src, _, _, _, _, _, _, spell = ...
+            if src ~= myGUID or not HEAT_SPELLS[spell] then return end
+            if (CDM.heatQuietUntil or 0) > GetTime() then return end
+            if sub == "SPELL_DAMAGE" then
+                heating = select(18, ...) and true or false
+            elseif sub == "SPELL_MISSED" then
+                heating = false
+            else
+                return
+            end
+            CDM.UpdateHeatingUp()
+            return
+        end
+        if event == "UNIT_AURA" then
+            if ... ~= "player" then return end
+        elseif event == "UNIT_ENTERED_VEHICLE" or event == "UNIT_EXITED_VEHICLE" then
+            if ... == "player" then CDM.UpdateHeatingUp() end
+            return
+        elseif event ~= "UNIT_AURA" then
+            myGUID = UnitGUID("player")
+            if isMage then CheckTalent() end
+            if event ~= "PLAYER_ENTERING_WORLD" then return end
+        end
+        CDM.ScanProcOverlays()
+    end)
+end)()

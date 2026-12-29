@@ -74,8 +74,9 @@ local function MakeFrame(name, unit, isPet)
     A:SetupClicks(f)
     A:SetTemplate(f)
     A:CreateBorder(f, 0, 0, 0)
-    f:SetScript("OnEnter", UnitFrame_OnEnter)
-    f:SetScript("OnLeave", UnitFrame_OnLeave)
+    -- no tooltips on party frames (unit or debuffs)
+    f:SetScript("OnEnter", nil)
+    f:SetScript("OnLeave", nil)
     f:HookScript("OnShow", function(self) A:UpdateAll(self) end)
 
     f.health = A:StatusBar(f)
@@ -153,7 +154,7 @@ local function AddDebuffs(f)
     A:AddAuraGroup(f, {
         filter = "HARMFUL", num = db.debuffNum, size = db.debuffSize, perRow = db.debuffNum,
         point = "LEFT", relPoint = "RIGHT", x = 1, y = 0,
-        mouse = true, showTime = true, blacklist = true, trackDispel = true,
+        mouse = false, showTime = true, blacklist = true, trackDispel = true,
     })
 end
 
@@ -199,8 +200,16 @@ function A:LayoutParty()
         if pet:IsVisible() then self:UpdateAll(pet) end
     end
     if not self.partyTest then
-        RegisterStateDriver(holder, "visibility",
-            db.showSolo and "[group:raid] hide; show" or "[group:raid] hide; [group] show; hide")
+        -- in a raid the raid frames take over; with the raid frames off the
+        -- party frames stay and show your own group
+        local raidOn = self.db.modules.raid
+        local rule
+        if raidOn then
+            rule = db.showSolo and "[group:raid] hide; show" or "[group:raid] hide; [group] show; hide"
+        else
+            rule = db.showSolo and "show" or "[group] show; hide"
+        end
+        RegisterStateDriver(holder, "visibility", rule)
     end
     self:ApplyPosition("Party", holder)
 end
