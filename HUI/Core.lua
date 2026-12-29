@@ -531,7 +531,9 @@ A.defaults = {
         blacklist      = {},   -- hidden debuffs: lower-case spell name -> name
         npBlacklist    = {},   -- hidden plates: lower-case npc name or "#npcID" -> text (first one: v77)
         showEnemies = true, stack = true,   -- the game's own switches
-        hideMinions = true,   -- no plates for pets, guardians and totems (player-controlled minions)
+        nameOnlyPets = true,   -- pet / guardian plates: just the name (no health bar, cast bar, debuffs)
+        totemIcons   = true,   -- totem plates: just the totem's spell icon instead of the bars
+        markHealers  = true,   -- battleground: green plus on enemy healer nameplates
     },
     abSize        = 22,     -- action button size
     abSpacing     = 1,      -- 1px gap between buttons

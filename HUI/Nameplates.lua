@@ -107,11 +107,45 @@ local function StripRealm(name)
 end
 
 ------------------------------------------------------------------------
--- Player-controlled minions: pets, guardians and totems. Their GUIDs come
--- from combat log flags (type PET / GUARDIAN, or OBJECT + control player)
--- and from unit checks; names are remembered too so plates without a GUID
--- (clients without awesome_wotlk) can be hidden once a hostile minion with
--- that name has been seen. Cleared by /reload only.
+-- Totem spell icons: totem NPC name -> spell icon. The spell list is every
+-- shaman totem (and Lightwell) in WotLK; names come from GetSpellInfo in the
+-- client's language, base name plus the rank names ("Stoneclaw Totem IX").
+------------------------------------------------------------------------
+local TOTEM_SPELLS = {
+    724, 2062, 2484, 2894, 3599, 3738, 5394, 5675, 5730, 6363, 6364, 6365, 6375,
+    6377, 6390, 6391, 6392, 6495, 8071, 8075, 8143, 8154, 8155, 8160, 8161, 8170,
+    8177, 8181, 8184, 8190, 8227, 8249, 8512, 10406, 10407, 10408, 10427, 10428,
+    10437, 10438, 10442, 10462, 10463, 10478, 10479, 10495, 10496, 10497, 10526,
+    10537, 10538, 10585, 10586, 10587, 10595, 10600, 10601, 16190, 16387, 25361,
+    25508, 25509, 25525, 25528, 25533, 25552, 25557, 25560, 25563, 25567, 25570,
+    25574, 30706, 57622, 57720, 57721, 57722, 58580, 58581, 58582, 58643, 58649,
+    58652, 58656, 58699, 58703, 58704, 58731, 58734, 58737, 58739, 58741, 58745,
+    58746, 58749, 58751, 58753, 58755, 58756, 58757, 58771, 58773, 58774,
+}
+-- indexed by the spell rank number: rank 1 has no suffix, rank 2 is "II" ...
+local TOTEM_ROMAN = { "", " ii", " iii", " iv", " v", " vi", " vii", " viii", " ix", " x" }
+local totemIconByName = {}   -- lower(name) -> icon texture
+local totemNames = {}        -- lower(name) -> true (known totem names)
+for _, id in ipairs(TOTEM_SPELLS) do
+    local name, rank, icon = GetSpellInfo(id)
+    if name and icon then
+        local base = lower(name)
+        totemIconByName[base], totemNames[base] = icon, true
+        local n = rank and tonumber(rank:match("%d+"))
+        if n and n > 1 and n <= 10 then
+            local ranked = base .. TOTEM_ROMAN[n]
+            totemIconByName[ranked], totemNames[ranked] = icon, true
+        end
+    end
+end
+local TOTEM_FALLBACK_ICON = select(3, GetSpellInfo(8143)) or "Interface\\Icons\\Spell_Nature_TremorTotem"
+
+------------------------------------------------------------------------
+-- Player-controlled minions. Pets and guardians show just their name;
+-- totems show their spell icon. GUIDs come from combat log flags (type
+-- PET / GUARDIAN, or OBJECT + control player) and unit checks; names are
+-- remembered so plates without a GUID (clients without awesome_wotlk)
+-- still work once a hostile minion with that name has been seen.
 ------------------------------------------------------------------------
 local ZERO_GUID = "0x0000000000000000"
 local TYPE_PET      = COMBATLOG_OBJECT_TYPE_PET or 0x1000
@@ -120,8 +154,9 @@ local TYPE_OBJECT   = COMBATLOG_OBJECT_TYPE_OBJECT or 0x4000
 local CTRL_PLAYER   = COMBATLOG_OBJECT_CONTROL_PLAYER or 0x100
 local REACTION_HOSTILE = COMBATLOG_OBJECT_REACTION_HOSTILE or 0x40
 local MINION_TYPE   = TYPE_PET + TYPE_GUARDIAN
-local minionGUIDs = {}   -- guid -> true
-local minionNames = {}   -- lower(name) -> true (hostile minions only)
+local petGUIDs = {}      -- guid -> true (pets and guardians)
+local petNames = {}      -- lower(name) -> true (hostile pets/guardians only)
+local totemGUIDs = {}    -- guid -> true
 
 local function IsMinionUnit(unit)
     if not UnitExists(unit) or UnitIsPlayer(unit) then return false end
@@ -131,23 +166,28 @@ end
 local function NoteMinionUnit(unit)
     if not IsMinionUnit(unit) then return end
     local g = UnitGUID(unit)
-    if g then minionGUIDs[g] = true end
-    -- friendly pets (yours, party's) keep their GUID only: their names are
-    -- common mob names too ("Cat", "Boar") and would hide the wrong plates
-    if UnitCanAttack("player", unit) then
-        local n = UnitName(unit)
-        if n then minionNames[lower(n)] = true end
+    local n = UnitName(unit)
+    local key = n and lower(n)
+    if key and totemNames[key] then
+        if g then totemGUIDs[g] = true end
+        return
     end
+    if g then petGUIDs[g] = true end
+    -- friendly pets (yours, party's) keep their GUID only: their names are
+    -- common mob names too ("Cat", "Boar") and would mark the wrong plates
+    if key and UnitCanAttack("player", unit) then petNames[key] = true end
 end
 
 local function NoteMinionFlags(guid, name, flags)
     if not flags or not guid or guid == ZERO_GUID then return end
-    if band(flags, MINION_TYPE) == 0
-       and not (band(flags, TYPE_OBJECT) > 0 and band(flags, CTRL_PLAYER) > 0) then return end
-    minionGUIDs[guid] = true
-    if name and band(flags, REACTION_HOSTILE) > 0 then
-        local n = StripRealm(name)
-        if n then minionNames[lower(n)] = true end
+    local n = name and StripRealm(name)
+    local key = n and lower(n)
+    if band(flags, MINION_TYPE) > 0 then
+        petGUIDs[guid] = true
+        if key and band(flags, REACTION_HOSTILE) > 0 then petNames[key] = true end
+    elseif band(flags, TYPE_OBJECT) > 0 and band(flags, CTRL_PLAYER) > 0 then
+        totemGUIDs[guid] = true
+        if key then totemNames[key] = true end
     end
 end
 
@@ -156,6 +196,42 @@ local function ScanGroupMinions()
     for i = 1, 4 do NoteMinionUnit("partypet" .. i) end
     for i = 1, 40 do NoteMinionUnit("raidpet" .. i) end
     for i = 1, 4 do NoteMinionUnit("totem" .. i) end
+end
+
+------------------------------------------------------------------------
+-- Battleground healer mark (like ElvUI): read the battlefield scoreboard
+-- every 3 seconds; healing classes whose healing done is at least twice
+-- their damage done are marked. Only active in a PvP instance.
+------------------------------------------------------------------------
+local HEALER_CLASS = { PALADIN = true, SHAMAN = true, DRUID = true, PRIEST = true }
+local bgHealers = {}     -- lower(name) -> true
+local inBG = false
+local healerScanAt = 0
+
+local function IsHealerClass(c)
+    if not c then return false end
+    if HEALER_CLASS[c] then return true end
+    -- the scoreboard may hand back the localised class name instead of the token
+    return c == _G.PALADIN or c == _G.SHAMAN or c == _G.DRUID or c == _G.PRIEST
+end
+
+local function ScanBGHealers()
+    wipe(bgHealers)
+    if not (GetNumBattlefieldScores and GetBattlefieldScore) then return end
+    for i = 1, GetNumBattlefieldScores() do
+        local name, _, _, _, _, _, _, _, _, class, damageDone, healingDone = GetBattlefieldScore(i)
+        if name and class and IsHealerClass(class)
+           and (healingDone or 0) > (damageDone or 0) * 2 then
+            name = StripRealm(name)
+            if name then bgHealers[lower(name)] = true end
+        end
+    end
+end
+
+local function UpdateBGState()
+    local inInstance, instanceType = IsInInstance()
+    inBG = (inInstance and instanceType == "pvp" and db and db.markHealers) and true or false
+    if not inBG then wipe(bgHealers) end
 end
 
 -- Servers that put your real GUID on your aura events (Warmane etc.) are
@@ -323,6 +399,14 @@ local function LayoutPlate(p)
     -- cast icon spans health + cast bar height
     local s = h + 1 + ch
     p.castIcon:SetWidth(s); p.castIcon:SetHeight(s)
+
+    -- name-only pet label, totem icon and battleground healer mark
+    SF(p.onlyName, fs + 2)
+    p.onlyName:SetWidth(w)
+    local ts = max(18, floor(h * 1.7))
+    p.totemFrame:SetWidth(ts); p.totemFrame:SetHeight(ts)
+    local hs = max(12, floor(h * 1.4))
+    p.healerIcon:SetWidth(hs); p.healerIcon:SetHeight(hs)
 
     for i = 1, #p.icons do StyleIcon(p, p.icons[i], i) end
 end
@@ -498,15 +582,34 @@ local function NpcID(guid)
 end
 MDP.NpcID = NpcID
 
-local function SetHidden(p, hide)
-    if p.npHidden == hide then return end
-    p.npHidden = hide
-    local a = hide and 0 or 1
+-- mode: "normal" | "hidden" (blacklist) | "pet" (name only) | "totem" (icon only)
+local function ApplyPlateState(p, mode, icon, healer)
+    if p.npMode == mode and p.npIcon == icon and p.npHealer == healer
+       and p.npLabel == p.shownName then
+        return
+    end
+    p.npMode, p.npIcon, p.npHealer, p.npLabel = mode, icon, healer, p.shownName
+    local a = mode == "normal" and 1 or 0
     p.hp:SetAlpha(a)
     p.cast:SetAlpha(a)
     p.castIcon:SetAlpha(a)
     if p.raidIcon then p.raidIcon:SetAlpha(a) end
-    if hide then HideIcons(p) end
+    if mode == "pet" then
+        FitText(p.onlyName, p.shownName or "", db.width - 4)
+        p.onlyName:Show()
+        p.totemFrame:Hide()
+        HideIcons(p)
+    elseif mode == "totem" then
+        p.onlyName:Hide()
+        p.totemFrame.tex:SetTexture(icon or TOTEM_FALLBACK_ICON)
+        p.totemFrame:Show()
+        HideIcons(p)
+    else
+        p.onlyName:Hide()
+        p.totemFrame:Hide()
+        if mode ~= "normal" then HideIcons(p) end
+    end
+    if healer then p.healerIcon:Show() else p.healerIcon:Hide() end
 end
 
 local function CheckHidden(p)
@@ -517,21 +620,47 @@ local function CheckHidden(p)
         local id = NpcID(g)
         hide = id ~= nil and bl["#" .. id] ~= nil
     end
-    -- no cache skip: minion names/GUIDs can be learned after the plate showed
-    if not hide and db.hideMinions then
-        if (g and minionGUIDs[g]) or (nm and minionNames[lower(nm)])
-           or (p.unit and IsMinionUnit(p.unit)) then
-            hide = true
+    local key = nm and lower(nm)
+    local totem = false
+    if not hide then
+        if (key and (totemIconByName[key] or totemNames[key])) or (g and totemGUIDs[g]) then
+            totem = true
         end
     end
+    local pet = false
+    if not hide and not totem then
+        if (g and petGUIDs[g]) or (key and petNames[key])
+           or (p.unit and IsMinionUnit(p.unit) and UnitCanAttack("player", p.unit)) then
+            pet = true
+        end
+    end
+    local mode = "normal"
+    if hide then
+        mode = "hidden"
+    elseif totem then
+        if db.totemIcons then mode = "totem" end
+    elseif pet and db.nameOnlyPets then
+        mode = "pet"
+    end
+    local healer = false
+    if mode == "normal" and db.markHealers and key and bgHealers[key] then
+        if p.unit then
+            healer = (UnitIsPlayer(p.unit) or p.reaction == 1)
+                     and UnitCanAttack("player", p.unit) and true or false
+        else
+            healer = p.reaction == 1
+        end
+    end
+    local icon = totem and (totemIconByName[key or ""] or TOTEM_FALLBACK_ICON) or nil
     p.npName, p.npGUID = nm, g
-    SetHidden(p, hide)
+    ApplyPlateState(p, mode, icon, healer)
 end
 
 function MDP.RefreshHiddenPlates()
     for i = 1, #plates do
         local p = plates[i]
         p.npName, p.npGUID = false, false
+        p.npMode = nil
         CheckHidden(p)
     end
 end
@@ -548,6 +677,7 @@ local function PlateOnShow(self)
     p.shownName = p.nameText:GetText()
     FitText(p.myName, p.shownName, NameMaxWidth())
     p.npName, p.npGUID = false, false
+    p.npMode = nil
     CheckHidden(p)
     -- colour right away, then re-check every frame briefly in case
     -- Blizzard sets its reaction colour just after showing the plate
@@ -625,6 +755,32 @@ local function StylePlate(f)
     raidIcon:ClearAllPoints()
     raidIcon:SetPoint("LEFT", hp, "RIGHT", 4, 0)
     raidIcon:SetWidth(16); raidIcon:SetHeight(16)
+
+    -- pet plates: just the name, centred where the health bar was
+    local onlyName = f:CreateFontString(nil, "OVERLAY")
+    onlyName:SetPoint("CENTER", f, "CENTER", 0, 0)
+    onlyName:SetJustifyH("CENTER"); onlyName:SetJustifyV("MIDDLE")
+    onlyName:SetNonSpaceWrap(false)
+    onlyName:SetTextColor(1, 1, 1)
+    onlyName:Hide()
+    f.onlyName = onlyName
+
+    -- totem plates: just the totem's spell icon
+    local tf = CreateFrame("Frame", nil, f)
+    tf:SetPoint("CENTER", f, "CENTER", 0, 0)
+    Backdrop(tf):SetTexture(0, 0, 0, 1)
+    tf.tex = tf:CreateTexture(nil, "ARTWORK")
+    tf.tex:SetAllPoints()
+    tf.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    tf:Hide()
+    f.totemFrame = tf
+
+    -- battleground healer mark, left of the health bar
+    local hi = f:CreateTexture(nil, "OVERLAY")
+    hi:SetPoint("RIGHT", hp, "LEFT", -4, 0)
+    hi:SetTexture("Interface\\AddOns\\HUI\\media\\role_healer")
+    hi:Hide()
+    f.healerIcon = hi
 
     -- our cast bar
     local cast = CreateFrame("StatusBar", nil, f)
@@ -877,6 +1033,10 @@ local function OnUpdate(_, elapsed)
     elapsedAcc = 0
 
     local now = GetTime()
+    if inBG and now >= healerScanAt then
+        healerScanAt = now + 3
+        ScanBGHealers()
+    end
     local tGUID = UnitExists("target") and UnitGUID("target")
     local mGUID = UnitExists("mouseover") and UnitGUID("mouseover")
 
@@ -936,7 +1096,7 @@ local function OnUpdate(_, elapsed)
 
             if p.holdUntil and now >= p.holdUntil then HideCast(p) end
 
-            if p.npHidden then
+            if p.npMode ~= "normal" then
                 if p.numShown > 0 then HideIcons(p) end
             elseif list then
                 Render(p, list, guid, now)
@@ -1234,6 +1394,8 @@ local function OnEvent(_, event, ...)
     elseif event == "PLAYER_ENTERING_WORLD" then
         ReadPlayer()
         ScanGroupMinions()
+        UpdateBGState()
+        if inBG then ScanBGHealers(); healerScanAt = GetTime() + 3 end
     elseif event == "SPELLS_CHANGED" then
         bookDirty = true
         wipe(auras); wipe(npcGUIDs); wipe(known); wipe(consPool)
@@ -1288,6 +1450,8 @@ function A:RefreshNameplates()
     MDP.ApplyLayout()
     MDP.ApplyTexture()
     MDP.RefreshCastColors()
+    UpdateBGState()
+    if inBG then ScanBGHealers(); healerScanAt = GetTime() + 3 end
     MDP.RefreshHiddenPlates()
     -- the game's own switches: enemy plates, casts on them (the cast bar mirrors
     -- the game's, so it has to be on) and spreading. Only when they differ.

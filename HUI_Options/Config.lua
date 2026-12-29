@@ -1482,7 +1482,9 @@ local PAGES = {
         c = NewCard(p, "Nameplates")
         ModuleCheck(c, "nameplates", "Enable nameplate skin")
         Flag(c, "Always show enemy nameplates", "showEnemies", "Same as the game's enemy nameplate toggle (V).")
-        Flag(c, "Hide pet & totem nameplates", "hideMinions", "Hunter pets, warlock demons, shaman totems and other player-controlled minions get no nameplate.")
+        Flag(c, "Show pets as name only", "nameOnlyPets", "Hunter pets, warlock demons and other player-controlled minions show just their name: no health bar, cast bar or debuffs.")
+        Flag(c, "Show totem icon instead of health bar", "totemIcons", "Totem plates show only the totem's icon and no health bar, name, cast bar or debuffs.")
+        Flag(c, "Mark enemy healers in battlegrounds", "markHealers", "Uses the battleground scoreboard: healing classes whose healing is twice their damage get a green plus next to their nameplate.")
         Flag(c, "Spread overlapping plates", "stack", "The game's own spreading. Off: plates overlap each other.")
         c:Add(Dropdown(c, "Bar texture", A:PlateMedia("statusbar"),
             function() return d.texture end, function(v) d.texture = v; Upd() end))
