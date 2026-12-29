@@ -99,7 +99,7 @@ local function Skin(f)
     f.huiText:SetShadowOffset(px, -px)
     f.huiText:SetShadowColor(0, 0, 0, 1)
     f:HookScript("OnShow", UpdateBorder)
-    f:SetFrameStrata("BACKGROUND")
+    A:SetStrataSafe(f, "BACKGROUND")
     UpdateBorder(f)
     -- the game's art goes last, once HUI's box is in place
     for i = 1, #art do art[i]:SetTexture(nil) end

@@ -61,6 +61,30 @@ do
     end)
 end
 
+------------------------------------------------------------------------
+-- SetFrameStrata on a protected Blizzard frame (nameplates, chat bubbles)
+-- is blocked in combat. Skip the call when the frame already has the
+-- wanted strata; otherwise do it out of combat, or as soon as combat ends.
+------------------------------------------------------------------------
+local pendingStrata = setmetatable({}, { __mode = "k" })
+local strataFlusher = CreateFrame("Frame")
+strataFlusher:RegisterEvent("PLAYER_REGEN_ENABLED")
+strataFlusher:SetScript("OnEvent", function()
+    for f, strata in pairs(pendingStrata) do
+        pendingStrata[f] = nil
+        if f:GetFrameStrata() ~= strata then f:SetFrameStrata(strata) end
+    end
+end)
+function A:SetStrataSafe(frame, strata)
+    if not frame or frame:GetFrameStrata() == strata then return end
+    if InCombatLockdown() then
+        pendingStrata[frame] = strata
+    else
+        pendingStrata[frame] = nil
+        frame:SetFrameStrata(strata)
+    end
+end
+
 local counter
 function A:PerfToggle()
     if not clock then self:Print("this client has no profiling timer.") return end

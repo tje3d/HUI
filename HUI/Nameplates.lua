@@ -670,7 +670,7 @@ end
 ------------------------------------------------------------------------
 local function PlateOnShow(self)
     local p = self
-    p:SetFrameStrata(PLATE_STRATA)
+    A:SetStrataSafe(p, PLATE_STRATA)
     LayoutPlate(p)
     p.guid, p.guidName = nil, nil
     p.sr = nil
@@ -832,7 +832,7 @@ local function ScanChildren()
                 if tex == FLASH_TEX then
                     StylePlate(f)
                 elseif tex == BUBBLE_TEX then
-                    f:SetFrameStrata("BACKGROUND")   -- chat bubbles behind plates
+                    A:SetStrataSafe(f, "BACKGROUND")   -- chat bubbles behind plates
                 end
             end
         end
