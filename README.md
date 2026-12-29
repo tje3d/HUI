@@ -37,6 +37,7 @@ This fork is based on [helinhof/HUI](https://github.com/helinhof/HUI) with perso
 
 - **Loot chat panel:** the Loot window is no longer a tab after Global in the main chat header. It is a separate chat box at the bottom-right corner (ElvUI-style), same size/look as the main chat box, with its own Loot tab. It can be moved, reset or hidden from HUI unlock mode ("Loot chat") and follows the chat width/height and edit box settings.
 - **Tradeskill messages:** `TRADESKILLS` is removed from the Loot chat window (and stripped from existing character chat settings on login), so tradeskill messages are not displayed.
+- **Profile export/import:** exports are now compact and compressed (Lua text -> LZSS -> base64, ~3.5x smaller on one line instead of hundreds of lines), so the copy box opens instantly; import captures pasted text through an OnChar buffer so large pastes no longer lag or get truncated, and old plain-table exports still import.
 - Other personal tweaks across the UI (cooldown manager, nameplates and aura overlays, action bars, raid/party frames, chat, bags, minimap, options, etc.).
 
 Note: the screenshots above are from the original upstream project and may not show every change in this fork. Backups (`_backup_*`) and `DBM/` are not included in the repository, same as upstream.
