@@ -531,6 +531,7 @@ A.defaults = {
         blacklist      = {},   -- hidden debuffs: lower-case spell name -> name
         npBlacklist    = {},   -- hidden plates: lower-case npc name or "#npcID" -> text (first one: v77)
         showEnemies = true, stack = true,   -- the game's own switches
+        hideMinions = true,   -- no plates for pets, guardians and totems (player-controlled minions)
     },
     abSize        = 22,     -- action button size
     abSpacing     = 1,      -- 1px gap between buttons

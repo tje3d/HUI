@@ -32,6 +32,8 @@ local PLATE_STRATA  = "LOW"     -- above chat bubbles (moved to BACKGROUND)
 local WorldFrame = WorldFrame
 local GetTime, UnitGUID, UnitExists, UnitDebuff, GetSpellInfo, UnitCastingInfo, UnitChannelInfo =
       GetTime, UnitGUID, UnitExists, UnitDebuff, GetSpellInfo, UnitCastingInfo, UnitChannelInfo
+local UnitName, UnitIsPlayer, UnitPlayerControlled, UnitIsCharmed, UnitCanAttack =
+      UnitName, UnitIsPlayer, UnitPlayerControlled, UnitIsCharmed, UnitCanAttack
 local select, pairs, next, ceil, floor, abs, max, band, format, sort, wipe, lower =
       select, pairs, next, math.ceil, math.floor, math.abs, math.max, bit.band, string.format, table.sort, wipe, string.lower
 
@@ -102,6 +104,58 @@ end
 
 local function StripRealm(name)
     return name and (name:match("^([^%-]+)") or name)
+end
+
+------------------------------------------------------------------------
+-- Player-controlled minions: pets, guardians and totems. Their GUIDs come
+-- from combat log flags (type PET / GUARDIAN, or OBJECT + control player)
+-- and from unit checks; names are remembered too so plates without a GUID
+-- (clients without awesome_wotlk) can be hidden once a hostile minion with
+-- that name has been seen. Cleared by /reload only.
+------------------------------------------------------------------------
+local ZERO_GUID = "0x0000000000000000"
+local TYPE_PET      = COMBATLOG_OBJECT_TYPE_PET or 0x1000
+local TYPE_GUARDIAN = COMBATLOG_OBJECT_TYPE_GUARDIAN or 0x2000
+local TYPE_OBJECT   = COMBATLOG_OBJECT_TYPE_OBJECT or 0x4000
+local CTRL_PLAYER   = COMBATLOG_OBJECT_CONTROL_PLAYER or 0x100
+local REACTION_HOSTILE = COMBATLOG_OBJECT_REACTION_HOSTILE or 0x40
+local MINION_TYPE   = TYPE_PET + TYPE_GUARDIAN
+local minionGUIDs = {}   -- guid -> true
+local minionNames = {}   -- lower(name) -> true (hostile minions only)
+
+local function IsMinionUnit(unit)
+    if not UnitExists(unit) or UnitIsPlayer(unit) then return false end
+    return UnitPlayerControlled(unit) or UnitIsCharmed(unit) or false
+end
+
+local function NoteMinionUnit(unit)
+    if not IsMinionUnit(unit) then return end
+    local g = UnitGUID(unit)
+    if g then minionGUIDs[g] = true end
+    -- friendly pets (yours, party's) keep their GUID only: their names are
+    -- common mob names too ("Cat", "Boar") and would hide the wrong plates
+    if UnitCanAttack("player", unit) then
+        local n = UnitName(unit)
+        if n then minionNames[lower(n)] = true end
+    end
+end
+
+local function NoteMinionFlags(guid, name, flags)
+    if not flags or not guid or guid == ZERO_GUID then return end
+    if band(flags, MINION_TYPE) == 0
+       and not (band(flags, TYPE_OBJECT) > 0 and band(flags, CTRL_PLAYER) > 0) then return end
+    minionGUIDs[guid] = true
+    if name and band(flags, REACTION_HOSTILE) > 0 then
+        local n = StripRealm(name)
+        if n then minionNames[lower(n)] = true end
+    end
+end
+
+local function ScanGroupMinions()
+    NoteMinionUnit("pet")
+    for i = 1, 4 do NoteMinionUnit("partypet" .. i) end
+    for i = 1, 40 do NoteMinionUnit("raidpet" .. i) end
+    for i = 1, 4 do NoteMinionUnit("totem" .. i) end
 end
 
 -- Servers that put your real GUID on your aura events (Warmane etc.) are
@@ -457,14 +511,20 @@ end
 
 local function CheckHidden(p)
     local nm, g = p.shownName, p.guid
-    if nm == p.npName and g == p.npGUID then return end
-    p.npName, p.npGUID = nm, g
     local bl = db.npBlacklist
     local hide = nm ~= nil and bl[lower(nm)] ~= nil
     if not hide and g then
         local id = NpcID(g)
         hide = id ~= nil and bl["#" .. id] ~= nil
     end
+    -- no cache skip: minion names/GUIDs can be learned after the plate showed
+    if not hide and db.hideMinions then
+        if (g and minionGUIDs[g]) or (nm and minionNames[lower(nm)])
+           or (p.unit and IsMinionUnit(p.unit)) then
+            hide = true
+        end
+    end
+    p.npName, p.npGUID = nm, g
     SetHidden(p, hide)
 end
 
@@ -941,7 +1001,6 @@ local CASTS = { SPELL_CAST_START = true, SPELL_CAST_SUCCESS = true }
 -- GUID with only your name. The flags (mine + player character, 0x401) are
 -- set on both and match only you - not pets, not bots, not other players.
 local AFF_MINE  = COMBATLOG_OBJECT_AFFILIATION_MINE or 0x1
-local ZERO_GUID = "0x0000000000000000"
 local playerName
 local function IsMe(guid, flags, name)
     if guid == playerGUID then return true end
@@ -1012,6 +1071,8 @@ local function LikelyMine(name, now)
 end
 
 local function OnCombatLog(_, event, srcGUID, srcName, srcFlags, dstGUID, dstName, dstFlags, spellId, spellName, _, auraType, amount)
+    NoteMinionFlags(srcGUID, srcName, srcFlags)
+    NoteMinionFlags(dstGUID, dstName, dstFlags)
     local fromMe = IsMe(srcGUID, srcFlags, srcName)
     if fromMe and event:sub(1, 10) ~= "SPELL_AURA" then lastMyAction = GetTime() end
     if CASTS[event] then
@@ -1135,6 +1196,7 @@ local function OnEvent(_, event, ...)
     elseif event == "NAME_PLATE_UNIT_ADDED" then
         MDP.awesome = true
         local unit = ...
+        NoteMinionUnit(unit)
         local p = PlateForUnit(unit)
         if p then
             p.unit = unit
@@ -1148,11 +1210,16 @@ local function OnEvent(_, event, ...)
             if plates[i].unit == unit then plates[i].unit = nil end
         end
     elseif event == "PLAYER_TARGET_CHANGED" then
+        NoteMinionUnit("target")
         ScanUnit("target")
     elseif event == "UPDATE_MOUSEOVER_UNIT" then
+        NoteMinionUnit("mouseover")
         ScanUnit("mouseover")
     elseif event == "PLAYER_FOCUS_CHANGED" then
+        NoteMinionUnit("focus")
         ScanUnit("focus")
+    elseif event == "UNIT_PET" or event == "PARTY_MEMBERS_CHANGED" or event == "RAID_ROSTER_UPDATE" then
+        ScanGroupMinions()
     elseif event == "PLAYER_REGEN_ENABLED" then
         local now = GetTime()
         for guid, list in pairs(auras) do
@@ -1166,6 +1233,7 @@ local function OnEvent(_, event, ...)
         castEntries = 0
     elseif event == "PLAYER_ENTERING_WORLD" then
         ReadPlayer()
+        ScanGroupMinions()
     elseif event == "SPELLS_CHANGED" then
         bookDirty = true
         wipe(auras); wipe(npcGUIDs); wipe(known); wipe(consPool)
@@ -1201,7 +1269,8 @@ function A:BuildNameplates()
     ev:SetScript("OnEvent", A:PerfWrap("Nameplates: events", OnEvent))
     for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "COMBAT_LOG_EVENT_UNFILTERED", "UNIT_AURA",
         "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT", "PLAYER_FOCUS_CHANGED",
-        "PLAYER_REGEN_ENABLED", "SPELLS_CHANGED" }) do
+        "PLAYER_REGEN_ENABLED", "SPELLS_CHANGED",
+        "UNIT_PET", "PARTY_MEMBERS_CHANGED", "RAID_ROSTER_UPDATE" }) do
         ev:RegisterEvent(e)
     end
     -- without the dll these events don't exist and RegisterEvent would error

@@ -1482,6 +1482,7 @@ local PAGES = {
         c = NewCard(p, "Nameplates")
         ModuleCheck(c, "nameplates", "Enable nameplate skin")
         Flag(c, "Always show enemy nameplates", "showEnemies", "Same as the game's enemy nameplate toggle (V).")
+        Flag(c, "Hide pet & totem nameplates", "hideMinions", "Hunter pets, warlock demons, shaman totems and other player-controlled minions get no nameplate.")
         Flag(c, "Spread overlapping plates", "stack", "The game's own spreading. Off: plates overlap each other.")
         c:Add(Dropdown(c, "Bar texture", A:PlateMedia("statusbar"),
             function() return d.texture end, function(v) d.texture = v; Upd() end))
