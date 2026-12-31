@@ -678,8 +678,9 @@ function A:LoadDB()
     end
     HUIDB = CopyDefaults(self.defaults, HUIDB)
     HUIDB.addonVersion = version
-    -- boss mods / damage meter are no longer part of HUI: drop their settings
-    for _, k in ipairs({ "meter", "bm", "dbmState", "dbmStash", "dbmDefaultsApplied", "bmDebug" }) do HUIDB[k] = nil end
+    -- damage meter and old HUI boss mod state are no longer part of HUI: drop their settings
+    -- (keep bm/bmDebug/dbmStash: the bundled DBM shim uses them for its on/off switch)
+    for _, k in ipairs({ "meter", "dbmState" }) do HUIDB[k] = nil end
     if type(HUIDB.positions) == "table" then
         for _, k in ipairs({ "RangeCheck", "DBMAlerts" }) do HUIDB.positions[k] = nil end
     end

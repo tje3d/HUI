@@ -3,7 +3,31 @@
 ## Notes: Clean, dark minimalist UI replacement (unit frames, raid frames, castbars, auras). Personal customized fork of helinhof/HUI (github.com/helinhof/HUI).
 ## Author: HUI
 ## Version: 1.128.0
-## SavedVariables: HUIDB
+## SavedVariables: HUIDB, DBT_AllPersistentOptions, DBM_AllSavedOptions, DBM_MinimapIcon, DBMAzeroth_AllSavedVars, DBMChamberOfAspects_AllSavedVars, DBMColiseum_AllSavedVars, DBMEyeOfEternity_AllSavedVars, DBMIcecrown_AllSavedVars, DBMNaxx_AllSavedVars, DBMOnyxia_AllSavedVars, DBMPartyWotLK_AllSavedVars, DBMPvP_AllSavedVars, DBMUlduar_AllSavedVars, DBMVoA_AllSavedVars, DBMWorldEvents_AllSavedVars
+## SavedVariablesPerCharacter: DBM_UsedProfile, DBM_UseDualProfile, DBM_CharSavedRevision, DBM_SavedOptions, DBMAzeroth_SavedStats, DBMChamberOfAspects_SavedStats, DBMColiseum_SavedStats, DBMEyeOfEternity_SavedStats, DBMIcecrown_SavedStats, DBMNaxx_SavedStats, DBMOnyxia_SavedStats, DBMPartyWotLK_SavedStats, DBMUlduar_SavedStats, DBMVoA_SavedStats, DBMWorldEvents_SavedStats
+
+# DBM (bundled; DBM\Shim.lua unpacks the packed code in DBM\Data on demand)
+DBM\LibStub.lua
+DBM\LibDeflate.lua
+DBM\Shim.lua
+DBM\Registry.lua
+DBM\DBM-Core\DBM-BossHealth.xml
+DBM\DBM-Core\DBM-TimerTracker.xml
+DBM\Data\DBM-StatusBarTimers.lua
+DBM\Data\DBM-Core.lua
+DBM\Data\DBM-GUI.lua
+DBM\Data\DBM-Azeroth.lua
+DBM\Data\DBM-ChamberOfAspects.lua
+DBM\Data\DBM-Coliseum.lua
+DBM\Data\DBM-EyeOfEternity.lua
+DBM\Data\DBM-Icecrown.lua
+DBM\Data\DBM-Naxx.lua
+DBM\Data\DBM-Onyxia.lua
+DBM\Data\DBM-Party-WotLK.lua
+DBM\Data\DBM-PvP.lua
+DBM\Data\DBM-Ulduar.lua
+DBM\Data\DBM-VoA.lua
+DBM\Data\DBM-WorldEvents.lua
 
 # HUI
 Core.lua
