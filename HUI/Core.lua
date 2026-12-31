@@ -447,6 +447,13 @@ A.defaults = {
     onlyMyDebuffs = true,
     powerHeight   = 1,      -- power bar thickness in screen pixels (when power bars are on)
     targetAuraRows = 1,     -- rows of buffs / debuffs above the target frame
+    showTargetTarget = true, -- own target-of-target frame next to the target (off: optional "» ToT" in the target's name)
+    totWidth      = 120,    -- target of target frame size, font and health text
+    totHeight     = 22,
+    totFontSize   = 11,
+    totHealthText = "pct",  -- "pct", "both" or "none"
+    totPower      = true,   -- power bar under its health bar
+    totInTargetName = false, -- also write "» ToT" after the target frame's own name
     auraSize      = 32,
     bubbles       = true,    -- ElvUI style chat bubbles
     zoneTextWhite = true,    -- zone names in white
@@ -2036,7 +2043,7 @@ end
 ------------------------------------------------------------------------
 A.scaleHandlers = {}
 A.SCALE_GROUPS = {
-    Player = "units", Target = "units", Focus = "units", Pet = "units", Boss = "units",
+    Player = "units", Target = "units", TargetTarget = "units", Focus = "units", Pet = "units", Boss = "units",
     PlayerCastbar = "units",
     CDM = "cdm",
     Raid = "raid", RaidAlt = "raid",

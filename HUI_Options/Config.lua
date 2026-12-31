@@ -915,9 +915,35 @@ local PAGES = {
     end },
 
     { group = "Frames" },
-    { name = "Unit Frames", desc = "Player, target, focus and pet.", build = function(p)
+    { name = "Unit Frames", desc = "Player, target, target of target, focus and pet.", build = function(p)
         local c = NewCard(p, "Module", "Off: the game's own player, target, focus, target of target, pet and boss frames, in their default spots. Party and raid frames have their own switches and work either way.")
         ModuleCheck(c, "units", "Enable unit frames")
+
+        c = NewCard(p, "Target of target", "Its own compact frame right of the target frame; it shows while your target has a target. Move it in unlock mode (right-click its box to reset it, or drag it to give it its own spot).")
+        c:Add(Check(c, "Show target of target frame",
+            function() return A.db.showTargetTarget ~= false end,
+            function(v) A.db.showTargetTarget = v; NeedReload() end,
+            "Off: no separate ToT frame. You can bring back the old \"\194\187 ToT\" text after the target's name with the option at the bottom of this card. Needs a reload."))
+        c:Add(Slider(c, "Width", 80, 220, 2,
+            function() return A.db.totWidth or 120 end,
+            function(v) A.db.totWidth = v; NeedReload() end, nil, "Applied after a reload."))
+        c:Add(Slider(c, "Height", 16, 48, 1,
+            function() return A.db.totHeight or 22 end,
+            function(v) A.db.totHeight = v; NeedReload() end, nil, "Applied after a reload."))
+        c:Add(Slider(c, "Font size", 8, 16, 1,
+            function() return A.db.totFontSize or 11 end,
+            function(v) A.db.totFontSize = v; NeedReload() end, nil, "Applied after a reload."))
+        c:Add(Dropdown(c, "Health text", { { "pct", "Percent" }, { "both", "Current | Percent" }, { "none", "None" } },
+            function() return A.db.totHealthText or "pct" end,
+            function(v) A.db.totHealthText = v; NeedReload() end, "Text on the target of target frame. Applied after a reload."))
+        c:Add(Check(c, "Show power bar",
+            function() return A.db.totPower ~= false end,
+            function(v) A.db.totPower = v; NeedReload() end,
+            "Its own power bar under the health, at the Power bar thickness from the Health card, even while the other unit frames' power bars are off. Applied after a reload."))
+        c:Add(Check(c, "Show \194\187 ToT after target name",
+            function() return A.db.totInTargetName == true end,
+            function(v) A.db.totInTargetName = v; NeedReload() end,
+            "Also write the target's target after the target frame's name (\"Name \194\187 ToT\"), for example alongside the ToT frame or instead of it. Applied after a reload."))
 
         c = NewCard(p, "Health", "Health colors also apply to raid frames.")
         c:Add(Check(c, "Class colored health",
